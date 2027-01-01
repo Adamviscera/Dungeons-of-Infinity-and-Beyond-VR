@@ -111,13 +111,7 @@ struct QuestXR::Impl {
     bool session_running = false;
     bool focused = false;
 
-    // Supported Quest 3 native optimization extensions
-    bool ext_perf = false;
-    bool ext_refresh = false;
-    bool ext_foveation = false;
-    bool ext_color_space = false;
-    bool opt_applied = false;
-    XrFoveationProfileFB foveation_profile = XR_NULL_HANDLE;
+
 
     XrSwapchainData eye_swapchains[2];
     XrSwapchainData hud_swapchain;
@@ -203,18 +197,7 @@ struct QuestXR::Impl {
                                  GL_RGBA8, 1,
                                  static_cast<uint32_t>(width), static_cast<uint32_t>(height),
                                  1, 1, 1};
-        XrSwapchainCreateInfoFoveationFB fov_ci{
-            XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB, nullptr,
-            XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB};
-        if (with_depth && ext_foveation) ci.next = &fov_ci;
-
-        XrResult res = xrCreateSwapchain(session, &ci, &sc.handle);
-        if (XR_FAILED(res) && ci.next != nullptr) {
-            VR_LOGE("xrCreateSwapchain with foveation failed (%d), retrying without foveation", static_cast<int>(res));
-            ext_foveation = false;
-            ci.next = nullptr;
-            res = xrCreateSwapchain(session, &ci, &sc.handle);
-        }
+        const XrResult res = xrCreateSwapchain(session, &ci, &sc.handle);
         if (XR_FAILED(res)) {
             VR_LOGE("xrCreateSwapchain failed (%d) for %dx%d", static_cast<int>(res), width, height);
             return false;
@@ -285,49 +268,6 @@ struct QuestXR::Impl {
         XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO, nullptr};
         xrReleaseSwapchainImage(sc.handle, &ri);
         sc.acquired = false;
-    }
-
-    void apply_quest_optimizations() {
-        if (ext_perf) {
-            PFN_xrPerfSettingsSetPerformanceLevelEXT fn = nullptr;
-            if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrPerfSettingsSetPerformanceLevelEXT",
-                                                   reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
-                fn(session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
-                fn(session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
-            }
-        }
-        if (ext_refresh) {
-            PFN_xrRequestDisplayRefreshRateFB fn = nullptr;
-            if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrRequestDisplayRefreshRateFB",
-                                                   reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
-                fn(session, 90.0f);
-            }
-        }
-        if (ext_color_space) {
-            PFN_xrSetColorSpaceFB fn = nullptr;
-            if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrSetColorSpaceFB",
-                                                   reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
-                fn(session, XR_COLOR_SPACE_REC709_FB);
-            }
-        }
-        if (ext_foveation) {
-            PFN_xrCreateFoveationProfileFB create_fov = nullptr;
-            PFN_xrUpdateSwapchainFB update_sc = nullptr;
-            xrGetInstanceProcAddr(xr_instance, "xrCreateFoveationProfileFB", reinterpret_cast<PFN_xrVoidFunction*>(&create_fov));
-            xrGetInstanceProcAddr(xr_instance, "xrUpdateSwapchainFB", reinterpret_cast<PFN_xrVoidFunction*>(&update_sc));
-            if (create_fov && update_sc) {
-                XrFoveationLevelProfileCreateInfoFB level_ci{
-                    XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB, nullptr,
-                    XR_FOVEATION_LEVEL_MEDIUM_FB, 0.0f, XR_FOVEATION_DYNAMIC_LEVEL_ENABLED_FB};
-                XrFoveationProfileCreateInfoFB prof_ci{XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, &level_ci};
-                if (XR_SUCCEEDED(create_fov(session, &prof_ci, &foveation_profile))) {
-                    XrSwapchainStateFoveationFB state{XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB, nullptr, 0, foveation_profile};
-                    for (int eye = 0; eye < 2; ++eye) {
-                        update_sc(eye_swapchains[eye].handle, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&state));
-                    }
-                }
-            }
-        }
     }
 
     void draw_mesh(GLuint vbo, GLsizei count, const Mat4& vp, const Mat4& model, float flicker) const {
@@ -619,56 +559,28 @@ bool QuestXR::start(std::string& error) {
     auto* d = new Impl();
 
 #if defined(__ANDROID__)
+    static jobject g_loader_activity = nullptr;
     PFN_xrInitializeLoaderKHR init_loader = nullptr;
     if (XR_SUCCEEDED(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR",
                                            reinterpret_cast<PFN_xrVoidFunction*>(&init_loader))) && init_loader) {
         JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
         JavaVM* vm = nullptr;
         if (env) env->GetJavaVM(&vm);
-        jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
-        XrLoaderInitInfoAndroidKHR loader_info{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR, nullptr, vm, activity};
+        jobject local_act = static_cast<jobject>(SDL_AndroidGetActivity());
+        if (env && local_act) {
+            if (!g_loader_activity) g_loader_activity = env->NewGlobalRef(local_act);
+            env->DeleteLocalRef(local_act);
+        }
+        XrLoaderInitInfoAndroidKHR loader_info{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR, nullptr, vm, g_loader_activity};
         init_loader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader_info));
-        if (env && activity) env->DeleteLocalRef(activity);
     }
 #endif
-
-    // Probe supported Quest 3 performance/foveation/refresh/color extensions gracefully.
-    uint32_t ext_count = 0;
-    xrEnumerateInstanceExtensionProperties(nullptr, 0, &ext_count, nullptr);
-    std::vector<XrExtensionProperties> avail(ext_count, {XR_TYPE_EXTENSION_PROPERTIES, nullptr, {}, 0});
-    if (ext_count > 0) xrEnumerateInstanceExtensionProperties(nullptr, ext_count, &ext_count, avail.data());
-    auto has_ext = [&](const char* name) {
-        for (const auto& e : avail) {
-            if (std::strcmp(e.extensionName, name) == 0) return true;
-        }
-        return false;
-    };
 
     std::vector<const char*> extensions;
     extensions.push_back(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
 #if defined(__ANDROID__)
     extensions.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
 #endif
-    if (has_ext(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME)) {
-        extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
-        d->ext_perf = true;
-    }
-    if (has_ext(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
-        extensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
-        d->ext_refresh = true;
-    }
-    if (has_ext(XR_FB_FOVEATION_EXTENSION_NAME) &&
-        has_ext(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) &&
-        has_ext(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME)) {
-        extensions.push_back(XR_FB_FOVEATION_EXTENSION_NAME);
-        extensions.push_back(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
-        extensions.push_back(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
-        d->ext_foveation = true;
-    }
-    if (has_ext(XR_FB_COLOR_SPACE_EXTENSION_NAME)) {
-        extensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
-        d->ext_color_space = true;
-    }
 
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, {}, 0, nullptr,
                              static_cast<uint32_t>(extensions.size()), extensions.data()};
@@ -676,7 +588,7 @@ bool QuestXR::start(std::string& error) {
     ici.applicationInfo.applicationVersion = 2;
     std::strcpy(ici.applicationInfo.engineName, "BeyondVR");
     ici.applicationInfo.engineVersion = 2;
-    ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
+    ici.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
 #if defined(__ANDROID__)
     JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
@@ -687,19 +599,7 @@ bool QuestXR::start(std::string& error) {
     ici.next = &android_ici;
 #endif
 
-    XrResult inst_res = xrCreateInstance(&ici, &d->xr_instance);
-    if (XR_FAILED(inst_res)) {
-        VR_LOGE("xrCreateInstance with optional extensions failed (%d), retrying minimal", static_cast<int>(inst_res));
-        d->ext_perf = d->ext_refresh = d->ext_foveation = d->ext_color_space = false;
-        std::vector<const char*> core_exts;
-        core_exts.push_back(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
-#if defined(__ANDROID__)
-        core_exts.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
-#endif
-        ici.enabledExtensionCount = static_cast<uint32_t>(core_exts.size());
-        ici.enabledExtensionNames = core_exts.data();
-        inst_res = xrCreateInstance(&ici, &d->xr_instance);
-    }
+    const XrResult inst_res = xrCreateInstance(&ici, &d->xr_instance);
     if (XR_FAILED(inst_res)) {
         VR_LOGE("xrCreateInstance failed (%d)", static_cast<int>(inst_res));
 #if defined(__ANDROID__)
@@ -709,11 +609,10 @@ bool QuestXR::start(std::string& error) {
         error = "OpenXR: failed to create XrInstance";
         return false;
     }
-    VR_LOGI("OpenXR instance created (perf=%d refresh=%d fov=%d color=%d)",
-            d->ext_perf ? 1 : 0, d->ext_refresh ? 1 : 0, d->ext_foveation ? 1 : 0, d->ext_color_space ? 1 : 0);
 #if defined(__ANDROID__)
     if (env && activity) env->DeleteLocalRef(activity);
 #endif
+    VR_LOGI("OpenXR instance created");
 
     XrSystemGetInfo sgi{XR_TYPE_SYSTEM_GET_INFO, nullptr, XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
     if (XR_FAILED(xrGetSystem(d->xr_instance, &sgi, &d->system_id))) {
@@ -853,12 +752,6 @@ void QuestXR::stop() {
     if (impl_->vignette_prog) glDeleteProgram(impl_->vignette_prog);
     if (impl_->blit_vbo) glDeleteBuffers(1, &impl_->blit_vbo);
     if (impl_->blit_prog) glDeleteProgram(impl_->blit_prog);
-    if (impl_->foveation_profile != XR_NULL_HANDLE) {
-        PFN_xrDestroyFoveationProfileFB destroy_fov = nullptr;
-        xrGetInstanceProcAddr(impl_->xr_instance, "xrDestroyFoveationProfileFB",
-                              reinterpret_cast<PFN_xrVoidFunction*>(&destroy_fov));
-        if (destroy_fov) destroy_fov(impl_->foveation_profile);
-    }
     impl_->destroy_swapchain(impl_->eye_swapchains[0]);
     impl_->destroy_swapchain(impl_->eye_swapchains[1]);
     impl_->destroy_swapchain(impl_->hud_swapchain);
@@ -888,10 +781,6 @@ void QuestXR::begin_frame() {
                 if (XR_SUCCEEDED(xrBeginSession(impl_->session, &sbi))) {
                     impl_->session_running = true;
                     VR_LOGI("OpenXR session running");
-                    if (!impl_->opt_applied) {
-                        impl_->apply_quest_optimizations();
-                        impl_->opt_applied = true;
-                    }
                 }
             } else if (sc->state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(impl_->session);

@@ -379,7 +379,7 @@ void take_events(Window& window, Input& input) {
         if (vr.active && vr.menu_pointer.active) {
             float vx = vr.menu_pointer.u;
             float vy = vr.menu_pointer.v;
-            window.finger_to_window(vx, vy);
+            window.finger_to_picture(vx, vy);
             if (vr.menu_pointer.pressed) {
                 input.pointers.follow_finger(999, vx, vy, !vr_ptr_down, false);
                 vr_ptr_down = true;
