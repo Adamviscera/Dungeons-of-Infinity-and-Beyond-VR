@@ -47,17 +47,6 @@ void push_box(std::vector<VrVertex>& out,
     push_quad(out, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, r, g, b);
 }
 
-void push_tri(std::vector<VrVertex>& out,
-              float x0, float y0, float z0,
-              float x1, float y1, float z1,
-              float x2, float y2, float z2,
-              float nx, float ny, float nz,
-              float r, float g, float b) {
-    out.push_back({x0, y0, z0, nx, ny, nz, r, g, b});
-    out.push_back({x1, y1, z1, nx, ny, nz, r, g, b});
-    out.push_back({x2, y2, z2, nx, ny, nz, r, g, b});
-}
-
 #if defined(BEYOND_QUEST_VR)
 constexpr const char* kBlitVert = R"(
 attribute vec2 a_pos;
