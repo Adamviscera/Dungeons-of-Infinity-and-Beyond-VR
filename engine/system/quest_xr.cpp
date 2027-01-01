@@ -219,17 +219,6 @@ struct QuestXR::Impl {
     GLsizei hand_count[2] = {0, 0};
     GLuint item_vbo[9] = {};
     GLsizei item_count[9] = {};
-    GLuint shared_depth_rb = 0;
-    int shared_depth_w = 0;
-    int shared_depth_h = 0;
-    using PfnInvalidateFb = void (*)(GLenum, GLsizei, const GLenum*);
-    PfnInvalidateFb fn_invalidate_fb = nullptr;
-
-    void discard_depth() const {
-        if (!fn_invalidate_fb) return;
-        const GLenum att = GL_DEPTH_ATTACHMENT;
-        fn_invalidate_fb(GL_FRAMEBUFFER, 1, &att);
-    }
 
     bool create_swapchain(XrSwapchainData& sc, int width, int height, bool with_depth) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0,
@@ -261,21 +250,10 @@ struct QuestXR::Impl {
             glBindFramebuffer(GL_FRAMEBUFFER, buf.fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buf.image, 0);
             if (with_depth) {
-                if (!shared_depth_rb) {
-                    glGenRenderbuffers(1, &shared_depth_rb);
-                    glBindRenderbuffer(GL_RENDERBUFFER, shared_depth_rb);
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-                    shared_depth_w = width;
-                    shared_depth_h = height;
-                }
-                if (shared_depth_w == width && shared_depth_h == height) {
-                    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, shared_depth_rb);
-                } else {
-                    glGenRenderbuffers(1, &buf.depth_rb);
-                    glBindRenderbuffer(GL_RENDERBUFFER, buf.depth_rb);
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-                    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, buf.depth_rb);
-                }
+                glGenRenderbuffers(1, &buf.depth_rb);
+                glBindRenderbuffer(GL_RENDERBUFFER, buf.depth_rb);
+                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, buf.depth_rb);
             }
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -405,13 +383,11 @@ struct QuestXR::Impl {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
         if (backdrop_only) {
-            glEnable(GL_DEPTH_TEST);
-            glDepthFunc(GL_LESS);
-            glDepthMask(GL_TRUE);
+            glDisable(GL_DEPTH_TEST);
             glDisable(GL_CULL_FACE);
             // Solid pitch-black theater backdrop for the floating flatscreen start menu.
             glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glClear(GL_COLOR_BUFFER_BIT);
         } else if (draw_hands) {
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(GL_LESS);
@@ -459,7 +435,6 @@ struct QuestXR::Impl {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glUseProgram(0);
         glDisable(GL_DEPTH_TEST);
-        if (backdrop_only || draw_hands) discard_depth();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
@@ -880,10 +855,6 @@ bool QuestXR::start(std::string& error) {
         d->item_count[i] = static_cast<GLsizei>(im.size());
     }
 
-    d->fn_invalidate_fb = reinterpret_cast<Impl::PfnInvalidateFb>(eglGetProcAddress("glInvalidateFramebuffer"));
-    if (!d->fn_invalidate_fb) {
-        d->fn_invalidate_fb = reinterpret_cast<Impl::PfnInvalidateFb>(eglGetProcAddress("glDiscardFramebufferEXT"));
-    }
     impl_ = d;
 
     VrState& vr = VrState::get();
@@ -926,10 +897,6 @@ void QuestXR::stop() {
     impl_->destroy_swapchain(impl_->eye_swapchains[1]);
     impl_->destroy_swapchain(impl_->hud_swapchain);
     impl_->destroy_swapchain(impl_->menu_swapchain);
-    if (impl_->shared_depth_rb) {
-        glDeleteRenderbuffers(1, &impl_->shared_depth_rb);
-        impl_->shared_depth_rb = 0;
-    }
     if (impl_->action_set != XR_NULL_HANDLE) xrDestroyActionSet(impl_->action_set);
     if (impl_->local_space != XR_NULL_HANDLE) xrDestroySpace(impl_->local_space);
     if (impl_->view_space != XR_NULL_HANDLE) xrDestroySpace(impl_->view_space);
