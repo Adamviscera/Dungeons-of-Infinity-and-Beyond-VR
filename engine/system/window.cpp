@@ -65,11 +65,7 @@ void ask_for(int kind, bool has_alpha) {
     if (has_alpha) SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
     if (is_wanted("srgb")) SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, kind == kNormal ? 0 : SDL_GL_CONTEXT_PROFILE_ES);
-#if defined(BEYOND_QUEST_VR)
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, kind == kNormal ? 2 : 3);
-#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-#endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, kind == kNormal ? 1 : 0);
 }
 

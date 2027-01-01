@@ -84,7 +84,7 @@ struct VrComfortSettings {
     bool hand_directed_move = false;  // Move relative to left hand yaw instead of headset yaw
     int camera_distance = 1;        // 3rd-person distance preset: 0 = Close (58), 1 = Standard (74), 2 = Wide (92)
     int haptics_level = 2;          // Touch Plus haptics strength: 0 = Off, 1 = Medium (60%), 2 = Full (100%)
-    int refresh_rate_hz = 90;       // Target Quest display refresh rate: 72 or 90 Hz
+    int refresh_rate_hz = 72;       // Target Quest display refresh rate: 72 or 90 Hz
     bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
     int quick_menu_cursor = 0;      // Selected row in VR Settings menu (0..8)
     bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu

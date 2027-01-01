@@ -115,10 +115,6 @@ struct QuestXR::Impl {
     bool focused = false;
     bool ext_perf = false;
     bool ext_refresh = false;
-    bool ext_foveation = false;
-    XrFoveationProfileFB foveation_profile = XR_NULL_HANDLE;
-    using PfnInvalidateFramebuffer = void (GL_APIENTRY*)(GLenum, GLsizei, const GLenum*);
-    PfnInvalidateFramebuffer fn_invalidate_fb = nullptr;
     bool opt_applied = false;
 
 
@@ -168,7 +164,8 @@ struct QuestXR::Impl {
     bool menu_has_frame = false;
     bool menu_tex_allocated = false;
     int menu_hover_row = -1;
-    int applied_refresh_hz = 90;
+    int applied_refresh_hz = 72;
+    int boot_ready_frames = 0;
     std::vector<uint8_t> menu_rgba;
     float last_raw_yaw_deg = 0.0f;
     float screen_yaw_rad = 0.0f;
@@ -224,14 +221,7 @@ struct QuestXR::Impl {
                                  GL_RGBA8, 1,
                                  static_cast<uint32_t>(width), static_cast<uint32_t>(height),
                                  1, 1, 1};
-        XrSwapchainCreateInfoFoveationFB fov_ci{XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB, nullptr,
-                                                XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB};
-        if (with_depth && ext_foveation) ci.next = &fov_ci;
-        XrResult res = xrCreateSwapchain(session, &ci, &sc.handle);
-        if (XR_FAILED(res) && ci.next != nullptr) {
-            ci.next = nullptr;
-            res = xrCreateSwapchain(session, &ci, &sc.handle);
-        }
+        const XrResult res = xrCreateSwapchain(session, &ci, &sc.handle);
         if (XR_FAILED(res)) {
             VR_LOGE("xrCreateSwapchain failed (%d) for %dx%d", static_cast<int>(res), width, height);
             return false;
@@ -314,30 +304,6 @@ struct QuestXR::Impl {
             }
         }
         apply_refresh_rate(static_cast<float>(VrState::get().comfort.refresh_rate_hz));
-        apply_foveation();
-    }
-
-    void apply_foveation() {
-        if (!ext_foveation || xr_instance == XR_NULL_HANDLE || session == XR_NULL_HANDLE) return;
-        PFN_xrCreateFoveationProfileFB fn_create = nullptr;
-        PFN_xrUpdateSwapchainFB fn_update = nullptr;
-        if (XR_FAILED(xrGetInstanceProcAddr(xr_instance, "xrCreateFoveationProfileFB",
-                                            reinterpret_cast<PFN_xrVoidFunction*>(&fn_create))) || !fn_create) return;
-        if (XR_FAILED(xrGetInstanceProcAddr(xr_instance, "xrUpdateSwapchainFB",
-                                            reinterpret_cast<PFN_xrVoidFunction*>(&fn_update))) || !fn_update) return;
-        XrFoveationLevelProfileCreateInfoFB lvl{
-            XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB, nullptr,
-            XR_FOVEATION_LEVEL_HIGH_FB, 0.0f, XR_FOVEATION_DYNAMIC_LEVEL_ENABLED_FB};
-        XrFoveationProfileCreateInfoFB pci{XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, &lvl};
-        if (XR_SUCCEEDED(fn_create(session, &pci, &foveation_profile)) && foveation_profile != XR_NULL_HANDLE) {
-            XrSwapchainStateFoveationFB st{XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB, nullptr, 0, foveation_profile};
-            for (int eye = 0; eye < 2; ++eye) {
-                if (eye_swapchains[eye].handle != XR_NULL_HANDLE) {
-                    fn_update(eye_swapchains[eye].handle, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&st));
-                }
-            }
-            VR_LOGI("Enabled Quest 3 dynamic medium Fixed Foveated Rendering");
-        }
     }
 
     void apply_refresh_rate(float hz) {
@@ -621,13 +587,6 @@ struct QuestXR::Impl {
         if (vr.in_title_menu || vr.in_game_menu || vr.comfort.quick_menu_open || vr.mode == VrCameraMode::kFirstPerson || vr.comfort.comfort_vignette) {
             self->render_vr_overlay(eye, false);
         }
-        if (self->fn_invalidate_fb && self->eye_swapchains[eye].acquired) {
-            const uint32_t fbo = self->eye_swapchains[eye].buffers[self->eye_swapchains[eye].current_index].fbo;
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-            const GLenum att = GL_DEPTH_ATTACHMENT;
-            self->fn_invalidate_fb(GL_FRAMEBUFFER, 1, &att);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        }
         self->release_swapchain(self->eye_swapchains[eye]);
     }
     static uint32_t cb_begin_hud(void* user, int* w, int* h) {
@@ -710,14 +669,6 @@ bool QuestXR::start(std::string& error) {
         extensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         d->ext_refresh = true;
     }
-    if (has_ext(XR_FB_FOVEATION_EXTENSION_NAME) &&
-        has_ext(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) &&
-        has_ext(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME)) {
-        extensions.push_back(XR_FB_FOVEATION_EXTENSION_NAME);
-        extensions.push_back(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
-        extensions.push_back(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
-        d->ext_foveation = true;
-    }
 
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, {}, 0, nullptr,
                              static_cast<uint32_t>(extensions.size()), extensions.data()};
@@ -738,7 +689,7 @@ bool QuestXR::start(std::string& error) {
 
     XrResult inst_res = xrCreateInstance(&ici, &d->xr_instance);
     if (XR_FAILED(inst_res)) {
-        d->ext_perf = d->ext_refresh = d->ext_foveation = false;
+        d->ext_perf = d->ext_refresh = false;
         std::vector<const char*> core_exts;
         core_exts.push_back(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
 #if defined(__ANDROID__)
@@ -812,14 +763,11 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 2064);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 2064);
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1440);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1440);
         if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1440, h > 0 ? h : 1440, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
-        #if defined(__ANDROID__)
-    d->fn_invalidate_fb = reinterpret_cast<Impl::PfnInvalidateFramebuffer>(eglGetProcAddress("glInvalidateFramebuffer"));
-#endif
-    impl_ = d;
+            impl_ = d;
             stop();
             return false;
         }
@@ -943,14 +891,6 @@ void QuestXR::stop() {
     impl_->destroy_swapchain(impl_->eye_swapchains[1]);
     impl_->destroy_swapchain(impl_->hud_swapchain);
     impl_->destroy_swapchain(impl_->menu_swapchain);
-    if (impl_->foveation_profile != XR_NULL_HANDLE && impl_->xr_instance != XR_NULL_HANDLE) {
-        PFN_xrDestroyFoveationProfileFB fn_destroy = nullptr;
-        if (XR_SUCCEEDED(xrGetInstanceProcAddr(impl_->xr_instance, "xrDestroyFoveationProfileFB",
-                                               reinterpret_cast<PFN_xrVoidFunction*>(&fn_destroy))) && fn_destroy) {
-            fn_destroy(impl_->foveation_profile);
-        }
-        impl_->foveation_profile = XR_NULL_HANDLE;
-    }
     if (impl_->action_set != XR_NULL_HANDLE) xrDestroyActionSet(impl_->action_set);
     if (impl_->local_space != XR_NULL_HANDLE) xrDestroySpace(impl_->local_space);
     if (impl_->view_space != XR_NULL_HANDLE) xrDestroySpace(impl_->view_space);
@@ -1480,8 +1420,13 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     }
 
     const bool allow_fallback_blit = !submit_world || vr.in_game_menu || vr.in_title_menu;
+    if (!submit_world && (vr.in_title_menu || (fallback_texture != 0 && fallback_width > 0 && fallback_height > 0))) {
+        impl_->boot_ready_frames++;
+    }
+    const bool splash_holding = !submit_world && !impl_->has_game_frame && impl_->splash_tex != 0 &&
+                                (impl_->frame_counter < 240 || impl_->boot_ready_frames < 45);
     if (vr.should_render && !vr.rendered_hud && allow_fallback_blit && impl_->blit_prog) {
-        const bool draw_splash = !impl_->has_game_frame && (fallback_texture == 0 || fallback_width <= 0 || fallback_height <= 0) && impl_->splash_tex != 0;
+        const bool draw_splash = splash_holding || (!impl_->has_game_frame && (fallback_texture == 0 || fallback_width <= 0 || fallback_height <= 0) && impl_->splash_tex != 0);
         const GLuint src_tex = draw_splash ? impl_->splash_tex : fallback_texture;
         if (src_tex != 0) {
             int hw = 0, hh = 0;
@@ -1531,10 +1476,6 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 impl_->has_hud_frame = true;
                 if (!draw_splash) {
                     impl_->has_game_frame = true;
-                    if (impl_->splash_tex) {
-                        glDeleteTextures(1, &impl_->splash_tex);
-                        impl_->splash_tex = 0;
-                    }
                 }
             }
         }
@@ -1554,14 +1495,14 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
 
     const bool hud_only = submit_world && !vr.in_title_menu && !vr.in_game_menu;
     const bool game_menu = submit_world && vr.in_game_menu && !vr.in_title_menu;
-    const float dist = hud_only ? 1.60f : (game_menu ? 1.85f : 1.95f);
+    const float dist = hud_only ? 1.60f : (game_menu ? 1.80f : 1.65f);
     const float sy = std::sin(impl_->screen_yaw_rad), cy = std::cos(impl_->screen_yaw_rad);
     const float half_yaw = impl_->screen_yaw_rad * 0.5f;
     const XrPosef quad_pose{
         {0.0f, std::sin(half_yaw), 0.0f, std::cos(half_yaw)},
-        {-dist * sy, hud_only ? -0.05f : (game_menu ? 0.02f : 0.05f), -dist * cy},
+        {-dist * sy, hud_only ? -0.05f : (game_menu ? 0.02f : 0.02f), -dist * cy},
     };
-    const XrExtent2Df quad_size = hud_only ? XrExtent2Df{1.50f, 0.84f} : (game_menu ? XrExtent2Df{1.95f, 1.10f} : XrExtent2Df{2.05f, 1.15f});
+    const XrExtent2Df quad_size = hud_only ? XrExtent2Df{1.50f, 0.84f} : (game_menu ? XrExtent2Df{2.05f, 1.15f} : XrExtent2Df{2.25f, 1.27f});
     XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
                                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                                      impl_->local_space, XR_EYE_VISIBILITY_BOTH,
