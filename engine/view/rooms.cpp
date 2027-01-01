@@ -1,4 +1,5 @@
 #include "view/rooms.h"
+#include "system/quest_xr.h"
 
 #include <algorithm>
 #include <cmath>
@@ -112,7 +113,11 @@ void RoomModels::update(double x, double y, Sure sure, int passed) {
 
     light_up(is_first, static_cast<float>(passed));
     for (const std::unique_ptr<RoomModel>& model : models_) {
-        if (sure == Sure::kComplete && model->present > 0) while (paint(*model, 0, false)) {}
+        if (sure == Sure::kComplete && model->present > 0) while (paint(*model, 0, false)) {
+#ifdef BEYOND_QUEST_VR
+            QuestXR::instance().pump_loading_frame();
+#endif
+        }
         for (GroundModel& ground : model->ground) ground.shown = std::min(ground.shown + static_cast<float>(passed) / 15, 1.0f);
     }
 }
@@ -300,7 +305,11 @@ RoomBuilder& RoomModels::builder_of(int index, const Level::Room& place) {
 // A room that is needed at once, at least its shape.
 void RoomModels::want(int index, const Level::Room& place, bool whole) {
     RoomBuilder& builder = builder_of(index, place);
-    while ((whole || !builder.has_shape()) && builder.step(ready(index))) {}
+    while ((whole || !builder.has_shape()) && builder.step(ready(index))) {
+#ifdef BEYOND_QUEST_VR
+        QuestXR::instance().pump_loading_frame();
+#endif
+    }
     put(finish(index));
 }
 

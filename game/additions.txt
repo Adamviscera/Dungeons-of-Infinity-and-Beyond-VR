@@ -935,6 +935,13 @@ sprite sNovaLogo
   picture 0 pictures/sNovaLogo.png
   apart
 
+sprite sNovaVRBadge
+  size 512 512
+  origin 256 256
+  box 0 0 511 511
+  picture 0 pictures/sNovaVRBadge.png
+  apart
+
 # The castle without an end behind the title: engine/tools/place_far.py paints it
 sprite sNovaPlace_Far
   size 1024 512

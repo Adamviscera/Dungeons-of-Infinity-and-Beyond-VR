@@ -117,7 +117,10 @@ struct VrState {
     bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
     bool in_title_menu = false;      // True when 3D Vista title screen is active
     bool in_game_menu = false;       // True when full-screen pause/inventory/map/chess menu is open
-    bool in_dialogue = false;        // True when an in-world dialog box (chest, NPC, sign) is open
+    bool in_dialogue = false;
+    float player_world_x = 0.0f;
+    float player_world_y = 0.0f;
+    bool has_player_world = false;        // True when an in-world dialog box (chest, NPC, sign) is open
     bool loading_world = false;      // True while 3D VR gameplay room/shaders are initializing
 
     VrCameraMode mode = VrCameraMode::kFirstPerson;

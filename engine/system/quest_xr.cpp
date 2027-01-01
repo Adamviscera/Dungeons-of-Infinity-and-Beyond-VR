@@ -22,6 +22,7 @@ bool QuestXR::is_running() const { return false; }
 void QuestXR::begin_frame() {}
 void QuestXR::end_frame(uint32_t, int, int) {}
 void QuestXR::poll_input() {}
+void QuestXR::pump_loading_frame() {}
 void QuestXR::apply_haptics(float, float, float) {}
 
 }  // namespace beyond
@@ -47,6 +48,7 @@ void QuestXR::apply_haptics(float, float, float) {}
 #include <openxr/openxr_platform.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -196,6 +198,8 @@ struct QuestXR::Impl {
     bool has_world_frame = false;
     bool has_hud_frame = false;
     bool has_game_frame = false;
+    bool in_loading_pump = false;
+    std::chrono::steady_clock::time_point last_pump_time{};
     XrView last_world_views[2] = {};
 
     // GLES2 programs & meshes
@@ -364,7 +368,8 @@ struct QuestXR::Impl {
     void render_vr_overlay(int eye, bool backdrop_only) {
         if (!lit_prog || eye < 0 || eye > 1) return;
         const VrState& vr = VrState::get();
-        const bool draw_hands = hand_valid[0] || hand_valid[1];
+        const bool allow_hands = !backdrop_only && !vr.in_title_menu;
+        const bool draw_hands = (allow_hands || vr.comfort.quick_menu_open) && (hand_valid[0] || hand_valid[1]);
         const bool draw_vignette = !backdrop_only && vr.comfort.comfort_vignette && move_intensity > 0.15f;
         if (!backdrop_only && !draw_hands && !draw_vignette) return;
 
@@ -382,8 +387,8 @@ struct QuestXR::Impl {
             glDepthFunc(GL_LESS);
             glDepthMask(GL_TRUE);
             glDisable(GL_CULL_FACE);
-            // Calm dark ALttP midnight-slate backdrop (zero 3D startup environment lag).
-            glClearColor(0.018f, 0.024f, 0.042f, 1.0f);
+            // Solid pitch-black theater backdrop for the floating flatscreen start menu.
+            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         } else if (draw_hands) {
             glEnable(GL_DEPTH_TEST);
@@ -415,7 +420,7 @@ struct QuestXR::Impl {
                     if (idx > 0 && idx < 9 && item_vbo[idx]) {
                         draw_mesh(item_vbo[idx], item_count[idx], vp, model, flicker);
                     }
-                    if ((backdrop_only || vr.in_title_menu || vr.in_game_menu || vr.in_dialogue || vr.comfort.quick_menu_open) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
+                    if ((vr.comfort.quick_menu_open || (!backdrop_only && !vr.in_title_menu && (vr.in_game_menu || vr.in_dialogue))) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
                         draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
                     }
                 }
@@ -765,9 +770,9 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1824);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1824);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1824, h > 0 ? h : 1824, true)) {
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1664);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1664);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1664, h > 0 ? h : 1664, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -1106,8 +1111,8 @@ void QuestXR::poll_input() {
         apply_haptics(0.35f, 0.35f, 0.05f);
     }
 
-    // Native VR menu direct-touch & laser-pointer interaction when in VR Settings, game menus, or title screen.
-    impl_->update_menu_pointer(vr.comfort.quick_menu_open || vr.in_title_menu || impl_->prev_in_game_menu || impl_->prev_in_dialogue || !impl_->has_world_frame, in.right_trigger);
+    // Native VR menu pointer: active for VR Settings and in-game menus/dialogs; disabled on start menu.
+    impl_->update_menu_pointer(vr.comfort.quick_menu_open || (!vr.in_title_menu && impl_->has_world_frame && (impl_->prev_in_game_menu || impl_->prev_in_dialogue)), in.right_trigger);
 
     // Dedicated native VR Settings Menu input handler (intercepts game controls while open).
     if (vr.comfort.quick_menu_open) {
@@ -1583,6 +1588,196 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                        layer_count ? layers : nullptr};
     xrEndFrame(impl_->session, &fei);
     vr.frame_open = false;
+}
+
+void QuestXR::pump_loading_frame() {
+    if (!impl_ || !impl_->session_running || impl_->in_loading_pump) return;
+    if (impl_->eye_swapchains[0].acquired || impl_->eye_swapchains[1].acquired ||
+        impl_->hud_swapchain.acquired || impl_->menu_swapchain.acquired) {
+        return;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (impl_->last_pump_time.time_since_epoch().count() != 0 &&
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - impl_->last_pump_time).count() < 18) {
+        return;
+    }
+    impl_->last_pump_time = now;
+    impl_->in_loading_pump = true;
+
+    VrState& vr = VrState::get();
+
+    // Save caller OpenGL state so shader compilation / room building is completely undisturbed.
+    GLint prev_fbo = 0, prev_prog = 0, prev_vbo = 0, prev_active_tex = GL_TEXTURE0, prev_tex = 0;
+    GLint prev_vp[4] = {0, 0, 0, 0};
+    GLboolean prev_color_mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLboolean prev_depth_mask = GL_TRUE;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev_fbo);
+    glGetIntegerv(GL_VIEWPORT, prev_vp);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_vbo);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_tex);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+    glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &prev_depth_mask);
+    const GLboolean prev_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    const GLboolean prev_depth = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean prev_blend = glIsEnabled(GL_BLEND);
+    const GLboolean prev_cull = glIsEnabled(GL_CULL_FACE);
+
+    auto submit_black_loading_frame = [&]() {
+        const XrCompositionLayerBaseHeader* layers[2];
+        uint32_t layer_count = 0;
+        XrCompositionLayerProjectionView proj_views[2] = {};
+        XrCompositionLayerProjection proj_layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION, nullptr, 0,
+                                                impl_->local_space, 2, proj_views};
+
+        if (vr.should_render) {
+            bool eyes_ok = true;
+            for (int eye = 0; eye < 2; ++eye) {
+                int ew = 0, eh = 0;
+                const uint32_t efbo = impl_->acquire_swapchain(impl_->eye_swapchains[eye], &ew, &eh);
+                if (efbo) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, efbo);
+                    glViewport(0, 0, ew, eh);
+                    glDisable(GL_SCISSOR_TEST);
+                    glDisable(GL_DEPTH_TEST);
+                    glDisable(GL_BLEND);
+                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    impl_->release_swapchain(impl_->eye_swapchains[eye]);
+                    proj_views[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+                    proj_views[eye].pose = impl_->views[eye].pose;
+                    proj_views[eye].fov = impl_->views[eye].fov;
+                    proj_views[eye].subImage.swapchain = impl_->eye_swapchains[eye].handle;
+                    proj_views[eye].subImage.imageRect = {{0, 0}, {ew, eh}};
+                    proj_views[eye].subImage.imageArrayIndex = 0;
+                } else {
+                    eyes_ok = false;
+                }
+            }
+            if (eyes_ok) {
+                layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
+            }
+
+            // Keep the existing HUD/start-menu quad visible, or animate the splash loading bar if none yet.
+            if (!impl_->has_hud_frame && impl_->splash_tex != 0 && impl_->blit_prog != 0) {
+                int hw = 0, hh = 0;
+                const uint32_t hfbo = impl_->acquire_swapchain(impl_->hud_swapchain, &hw, &hh);
+                if (hfbo) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, hfbo);
+                    glViewport(0, 0, hw, hh);
+                    glDisable(GL_SCISSOR_TEST);
+                    glDisable(GL_DEPTH_TEST);
+                    glDisable(GL_BLEND);
+                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glUseProgram(impl_->blit_prog);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, impl_->splash_tex);
+                    glBindBuffer(GL_ARRAY_BUFFER, impl_->blit_vbo);
+                    glEnableVertexAttribArray(0);
+                    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    glDisableVertexAttribArray(0);
+                    glUseProgram(0);
+                    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                    const int bar_w = (hw * 42) / 100;
+                    const int bar_h = std::max(8, hh / 64);
+                    const int bar_x = (hw - bar_w) / 2;
+                    const int bar_y = (hh * 8) / 100;
+                    const float phase = 0.15f + 0.85f * (0.5f + 0.5f * std::sin(static_cast<float>(impl_->frame_counter) * 0.06f));
+                    const int fill_w = std::max(4, static_cast<int>(static_cast<float>(bar_w - 4) * phase));
+                    glEnable(GL_SCISSOR_TEST);
+                    glScissor(bar_x - 2, bar_y - 2, bar_w + 4, bar_h + 4);
+                    glClearColor(0.76f, 0.60f, 0.24f, 1.0f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glScissor(bar_x, bar_y, bar_w, bar_h);
+                    glClearColor(0.05f, 0.07f, 0.10f, 1.0f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glScissor(bar_x + 2, bar_y + 2, fill_w, std::max(2, bar_h - 4));
+                    glClearColor(0.86f, 0.72f, 0.30f, 1.0f);
+                    glClear(GL_COLOR_BUFFER_BIT);
+                    glDisable(GL_SCISSOR_TEST);
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    impl_->release_swapchain(impl_->hud_swapchain);
+                    impl_->has_hud_frame = true;
+                }
+            }
+
+            if (impl_->has_hud_frame) {
+                const float dist = 1.65f;
+                const float sy = std::sin(impl_->screen_yaw_rad), cy = std::cos(impl_->screen_yaw_rad);
+                const float half_yaw = impl_->screen_yaw_rad * 0.5f;
+                XrCompositionLayerQuad hud_layer{
+                    XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
+                    XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                    impl_->local_space, XR_EYE_VISIBILITY_BOTH,
+                    {impl_->hud_swapchain.handle, {{0, 0}, {kHudWidth, kHudHeight}}, 0},
+                    {{0.0f, std::sin(half_yaw), 0.0f, std::cos(half_yaw)}, {-dist * sy, 0.02f, -dist * cy}},
+                    {2.25f, 1.27f}};
+                layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hud_layer);
+            }
+        }
+
+        XrFrameEndInfo fei{XR_TYPE_FRAME_END_INFO, nullptr,
+                           impl_->frame_state.predictedDisplayTime,
+                           XR_ENVIRONMENT_BLEND_MODE_OPAQUE,
+                           layer_count,
+                           layer_count ? layers : nullptr};
+        xrEndFrame(impl_->session, &fei);
+        vr.frame_open = false;
+    };
+
+    auto begin_and_locate = [&]() -> bool {
+        XrFrameWaitInfo fwi{XR_TYPE_FRAME_WAIT_INFO, nullptr};
+        impl_->frame_state = {XR_TYPE_FRAME_STATE, nullptr, 0, 0, XR_FALSE};
+        if (XR_FAILED(xrWaitFrame(impl_->session, &fwi, &impl_->frame_state))) return false;
+        XrFrameBeginInfo fbi{XR_TYPE_FRAME_BEGIN_INFO, nullptr};
+        if (XR_FAILED(xrBeginFrame(impl_->session, &fbi))) return false;
+        vr.frame_open = true;
+        vr.should_render = (impl_->frame_state.shouldRender == XR_TRUE);
+        impl_->frame_counter++;
+        if (vr.should_render) {
+            XrViewLocateInfo vli{XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+                                 impl_->frame_state.predictedDisplayTime, impl_->local_space};
+            XrViewState vs{XR_TYPE_VIEW_STATE, nullptr, 0};
+            uint32_t count = 2;
+            XrView tmp[2] = {{XR_TYPE_VIEW, nullptr, {{0, 0, 0, 1}, {0, 0, 0}}, {}},
+                             {XR_TYPE_VIEW, nullptr, {{0, 0, 0, 1}, {0, 0, 0}}, {}}};
+            if (XR_SUCCEEDED(xrLocateViews(impl_->session, &vli, &vs, 2, &count, tmp)) && count == 2) {
+                impl_->views[0] = tmp[0];
+                impl_->views[1] = tmp[1];
+            }
+        }
+        return true;
+    };
+
+    if (vr.frame_open) {
+        submit_black_loading_frame();
+        begin_and_locate();
+    } else if (begin_and_locate()) {
+        submit_black_loading_frame();
+    }
+
+    // Restore caller GL state cleanly.
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev_fbo));
+    glViewport(prev_vp[0], prev_vp[1], prev_vp[2], prev_vp[3]);
+    glUseProgram(static_cast<GLuint>(prev_prog));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_vbo));
+    glActiveTexture(static_cast<GLenum>(prev_active_tex));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
+    glColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);
+    glDepthMask(prev_depth_mask);
+    if (prev_scissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    if (prev_depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (prev_blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (prev_cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+
+    impl_->in_loading_pump = false;
 }
 
 void QuestXR::apply_haptics(float left, float right, float seconds) {

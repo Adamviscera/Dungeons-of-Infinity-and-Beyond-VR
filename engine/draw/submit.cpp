@@ -1,4 +1,3 @@
-#include "core/vr_state.h"
 // The part of Graphics that sends what was noted down.
 #include <algorithm>
 #include <cmath>
@@ -390,10 +389,6 @@ void Graphics::send_textures(const State& state) {
         const int filter = sampling & kFiltered ? gl::kLinear : gl::kNearest;
         const int wrap = sampling & kRepeated ? gl::kRepeat : gl::kClampToEdge;
         gl_.TexParameteri(gl::kTexture2D, gl::kMinFilter, texture.has_smaller && filter == gl::kLinear ? gl::kLinearMipmapLinear : filter);
-        if (texture.has_smaller && VrState::get().active) {
-            constexpr uint32_t kTextureMaxAnisotropyExt = 0x84FE;
-            gl_.TexParameteri(gl::kTexture2D, kTextureMaxAnisotropyExt, 8);
-        }
         gl_.TexParameteri(gl::kTexture2D, gl::kMagFilter, filter);
         gl_.TexParameteri(gl::kTexture2D, gl::kWrapS, wrap);
         gl_.TexParameteri(gl::kTexture2D, gl::kWrapT, wrap);

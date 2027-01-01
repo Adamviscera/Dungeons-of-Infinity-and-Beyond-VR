@@ -540,7 +540,7 @@ void HdView::begin_picture() {
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
     if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 1824;
+        constexpr int kVrMaxScene = 1664;
         if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
             const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
             fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
@@ -1381,6 +1381,11 @@ void HdView::draw_rooms(float early) {
         VrState& vr = VrState::get();
         if (vr.active && vr.should_render && vr.callbacks.begin_eye && from_behind_) {
             Instance* const link_inst = world_.first(things_.link());
+            if (link_inst) {
+                vr.player_world_x = static_cast<float>(link_inst->x);
+                vr.player_world_y = static_cast<float>(link_inst->y);
+                vr.has_player_world = true;
+            }
             const int link_state = link_inst ? static_cast<int>(read_number(link_inst->find(link_state_name_), 0)) : 0;
             const bool chest_scene = (link_state == 8 || link_state == 9);  // kOpensChest / kHoldsUp
             const bool is_fp = (vr.mode == VrCameraMode::kFirstPerson);

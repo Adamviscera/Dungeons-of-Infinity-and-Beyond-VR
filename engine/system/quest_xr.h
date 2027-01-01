@@ -30,6 +30,10 @@ public:
     // Sync Touch Plus input into VrState::get().input (safe to call once per step).
     void poll_input();
 
+    // Pump a live head-tracked black loading frame during heavy synchronous work
+    // (shader compilation, initial room build) so Quest Horizon OS never freezes.
+    void pump_loading_frame();
+
     // Trigger Touch Plus controller haptics.
     void apply_haptics(float left, float right, float seconds);
 

@@ -1,4 +1,5 @@
 #include "view/shader_set.h"
+#include "system/quest_xr.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -236,6 +237,9 @@ int ShaderSet::add_shader(Kind kind, int original, const char* name, std::string
         if (is_same(goes_around_[set], around_[set][kind])) return around_[set][kind];
     }
     const std::string_view first = texts_.emplace_back(std::move(vertex)), second = texts_.emplace_back(std::move(fragment));
+#ifdef BEYOND_QUEST_VR
+    QuestXR::instance().pump_loading_frame();
+#endif
     return original < 0 ? graphics_.add_shader(name, first, second) : graphics_.add_variant(original, name, first, second);
 }
 

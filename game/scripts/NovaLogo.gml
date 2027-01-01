@@ -24,7 +24,7 @@ function NovaLogo_Init() {
     // Between which columns the letters of a line stand. The pieces lie edge to edge, so the soft shade has no gaps
     NovaLogo_AddLine(logo.pieces, 0, 0, 166, [300, 427, 530, 638, 742, 822, 930, 1040, 1125, 1214, 1300]);
     NovaLogo_AddLine(logo.pieces, 1, 166, 262, [0, 186, 437, 605, 718, 966, 1072, 1275, 1600]);
-    NovaLogo_AddLine(logo.pieces, 2, 588, 140, [225, 342, 450, 580, 696, 779, 879, 983, 1093, 1218, 1380]);
+    NovaLogo_AddLine(logo.pieces, 2, 588, 140, [300, 417, 525, 655, 771, 854, 954, 1058, 1168, 1300]);
     // The first and the last letter of the large line reach further down than the others
     logo.pieces[10].height = 422;
     logo.pieces[17].height = 422;
@@ -103,6 +103,57 @@ function NovaLogo_Spark(x, y, size, colour, alpha) {
     draw_sprite_ext(sNovaLogo, 0, x - size / 2, y - size / 2, size / NovaLogo_Wide, size / NovaLogo_High, 0, colour, alpha);
 }
 
+// Prominent front-and-center Quest VR crest beneath AND BEYOND with fade-in, ease-out scale settle,
+// radiant gold-and-emerald aura, living shimmer, and rising magical sparks.
+function NovaLogo_DrawVRBadge(x, y, width, reveal, alpha, gleam) {
+    if (reveal <= 0.005 || alpha <= 0.005) return;
+    var scale = width / NovaLogo_Wide;
+    var t = current_time * 0.001;
+    var ease = 1 - power(1 - clamp(reveal, 0, 1), 3);
+    var hover = sin(t * 2.2) * 5.0 * scale * ease;
+    var cx = x + NovaLogo_GateX * scale;
+    var cy = y + 835 * scale + hover;
+    var badge_w = 340 * scale;
+    var settle = lerp(1.26, 1.0, ease);
+    var breath = 1.0 + 0.015 * sin(t * 2.7);
+    var sp_scale = (badge_w / 512) * settle * breath;
+    var vis = ease * alpha;
+    var arrival_flash = sin(clamp(reveal, 0, 1) * pi) * 0.65;
+    var gleam_boost = (gleam > 0.25 && gleam < 0.75) ? (1.0 - abs(gleam - 0.5) * 4.0) * 0.45 : 0;
+
+    // Radiant emerald & golden aura + rising sparks behind the crest
+    NovaLogo_Begin(shd_NovaSpark);
+    var aura_pulse = 0.78 + 0.22 * sin(t * 2.6);
+    NovaLogo_Spark(cx, cy, badge_w * (1.75 + 0.25 * arrival_flash), #2CE88F, (0.36 * aura_pulse + 0.30 * arrival_flash) * vis);
+    NovaLogo_Spark(cx, cy, badge_w * (1.28 + 0.18 * gleam_boost), #FFD56A, (0.42 * aura_pulse + 0.38 * arrival_flash + 0.35 * gleam_boost) * vis);
+    if (width > 120) {
+        for (var i = 0; i < 8; i++) {
+            var phase = frac(t * (0.28 + 0.05 * (i mod 3)) + i * 0.137);
+            var drift_x = sin(t * 1.4 + i * 2.1) * badge_w * 0.52;
+            var drift_y = lerp(badge_w * 0.28, -badge_w * 0.46, phase);
+            var sp_a = sin(phase * pi) * 0.72 * vis;
+            var sp_sz = badge_w * (0.075 + 0.045 * sin(i * 1.7 + t * 3.0));
+            var sp_col = (i mod 2 == 0) ? #FFE28A : #4CFFAE;
+            NovaLogo_Spark(cx + drift_x, cy + drift_y, sp_sz, sp_col, sp_a);
+        }
+    }
+    NovaLogo_End();
+
+    // Main ornate gold-and-emerald VR crest with soft bilinear filtering
+    var prev_filter = gpu_get_texfilter();
+    gpu_set_texfilter(true);
+    draw_sprite_ext(sNovaVRBadge, 0, cx, cy, sp_scale, sp_scale, 0, c_white, vis);
+
+    // Additive golden arrival flash & gleam shimmer pass over the crest
+    var shimmer = arrival_flash * 0.55 + gleam_boost * 0.60;
+    if (shimmer > 0.02) {
+        gpu_set_blendmode(bm_add);
+        draw_sprite_ext(sNovaVRBadge, 0, cx, cy, sp_scale * 1.02, sp_scale * 1.02, 0, #FFE8A3, shimmer * vis);
+        gpu_set_blendmode(bm_normal);
+    }
+    gpu_set_texfilter(prev_filter);
+}
+
 function NovaLogo_Draw(x, y, width, alpha = 1, gleam = -1, light = 0) {
     NovaLogo_Init();
     var smaller = NovaLogo_Choose(width * global.NovaScreen.scale);
@@ -111,6 +162,7 @@ function NovaLogo_Draw(x, y, width, alpha = 1, gleam = -1, light = 0) {
     shader_set_uniform_f(global.NovaLogo.alone, 0, 0);
     NovaLogo_Piece(smaller, 0, 0, NovaLogo_Wide, NovaLogo_High, x, y, width / NovaLogo_Wide, NovaLogo_Colour(1, 0, NovaLogo_Wide), alpha);
     NovaLogo_End();
+    NovaLogo_DrawVRBadge(x, y, width, 1, alpha, gleam);
 }
 
 // Like a torch behind a corner. Slow, and so little that one has to look at it
@@ -157,4 +209,7 @@ function NovaLogo_DrawParts(x, y, width, parts) {
         }
     }
     NovaLogo_End();
+    // Fade the prominent VR crest in front-and-center right as AND BEYOND sweeps into place
+    var vr_reveal = clamp((parts.letters[2] - 5 * parts.steps[2]) * 0.75, 0, 1);
+    NovaLogo_DrawVRBadge(x, y, width, vr_reveal, 1, parts.gleam);
 }
