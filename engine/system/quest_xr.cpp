@@ -55,6 +55,14 @@ using namespace vr_assets;
 
 namespace {
 
+#if defined(__ANDROID__)
+#define VR_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "BeyondVR", __VA_ARGS__)
+#define VR_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "BeyondVR", __VA_ARGS__)
+#else
+#define VR_LOGI(...) ((void)0)
+#define VR_LOGE(...) ((void)0)
+#endif
+
 constexpr int kHudWidth = 1280;
 constexpr int kHudHeight = 720;
 constexpr float kSnapTurnThreshold = 0.65f;
@@ -108,6 +116,7 @@ struct QuestXR::Impl {
     bool ext_refresh = false;
     bool ext_foveation = false;
     bool ext_color_space = false;
+    bool opt_applied = false;
     XrFoveationProfileFB foveation_profile = XR_NULL_HANDLE;
 
     XrSwapchainData eye_swapchains[2];
@@ -194,10 +203,22 @@ struct QuestXR::Impl {
                                  GL_RGBA8, 1,
                                  static_cast<uint32_t>(width), static_cast<uint32_t>(height),
                                  1, 1, 1};
-        XrSwapchainCreateInfoFoveationFB fov_ci{XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB, nullptr, 0};
+        XrSwapchainCreateInfoFoveationFB fov_ci{
+            XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB, nullptr,
+            XR_SWAPCHAIN_CREATE_FOVEATION_SCALED_BIN_BIT_FB};
         if (with_depth && ext_foveation) ci.next = &fov_ci;
 
-        if (XR_FAILED(xrCreateSwapchain(session, &ci, &sc.handle))) return false;
+        XrResult res = xrCreateSwapchain(session, &ci, &sc.handle);
+        if (XR_FAILED(res) && ci.next != nullptr) {
+            VR_LOGE("xrCreateSwapchain with foveation failed (%d), retrying without foveation", static_cast<int>(res));
+            ext_foveation = false;
+            ci.next = nullptr;
+            res = xrCreateSwapchain(session, &ci, &sc.handle);
+        }
+        if (XR_FAILED(res)) {
+            VR_LOGE("xrCreateSwapchain failed (%d) for %dx%d", static_cast<int>(res), width, height);
+            return false;
+        }
         sc.width = width;
         sc.height = height;
 
@@ -636,9 +657,12 @@ bool QuestXR::start(std::string& error) {
         extensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         d->ext_refresh = true;
     }
-    if (has_ext(XR_FB_FOVEATION_EXTENSION_NAME) && has_ext(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME)) {
+    if (has_ext(XR_FB_FOVEATION_EXTENSION_NAME) &&
+        has_ext(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME) &&
+        has_ext(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME)) {
         extensions.push_back(XR_FB_FOVEATION_EXTENSION_NAME);
         extensions.push_back(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
+        extensions.push_back(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME);
         d->ext_foveation = true;
     }
     if (has_ext(XR_FB_COLOR_SPACE_EXTENSION_NAME)) {
@@ -652,7 +676,7 @@ bool QuestXR::start(std::string& error) {
     ici.applicationInfo.applicationVersion = 2;
     std::strcpy(ici.applicationInfo.engineName, "BeyondVR");
     ici.applicationInfo.engineVersion = 2;
-    ici.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
+    ici.applicationInfo.apiVersion = XR_API_VERSION_1_0;
 
 #if defined(__ANDROID__)
     JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
@@ -663,7 +687,21 @@ bool QuestXR::start(std::string& error) {
     ici.next = &android_ici;
 #endif
 
-    if (XR_FAILED(xrCreateInstance(&ici, &d->xr_instance))) {
+    XrResult inst_res = xrCreateInstance(&ici, &d->xr_instance);
+    if (XR_FAILED(inst_res)) {
+        VR_LOGE("xrCreateInstance with optional extensions failed (%d), retrying minimal", static_cast<int>(inst_res));
+        d->ext_perf = d->ext_refresh = d->ext_foveation = d->ext_color_space = false;
+        std::vector<const char*> core_exts;
+        core_exts.push_back(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
+#if defined(__ANDROID__)
+        core_exts.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
+#endif
+        ici.enabledExtensionCount = static_cast<uint32_t>(core_exts.size());
+        ici.enabledExtensionNames = core_exts.data();
+        inst_res = xrCreateInstance(&ici, &d->xr_instance);
+    }
+    if (XR_FAILED(inst_res)) {
+        VR_LOGE("xrCreateInstance failed (%d)", static_cast<int>(inst_res));
 #if defined(__ANDROID__)
         if (env && activity) env->DeleteLocalRef(activity);
 #endif
@@ -671,6 +709,8 @@ bool QuestXR::start(std::string& error) {
         error = "OpenXR: failed to create XrInstance";
         return false;
     }
+    VR_LOGI("OpenXR instance created (perf=%d refresh=%d fov=%d color=%d)",
+            d->ext_perf ? 1 : 0, d->ext_refresh ? 1 : 0, d->ext_foveation ? 1 : 0, d->ext_color_space ? 1 : 0);
 #if defined(__ANDROID__)
     if (env && activity) env->DeleteLocalRef(activity);
 #endif
@@ -741,7 +781,6 @@ bool QuestXR::start(std::string& error) {
         return false;
     }
 
-    d->apply_quest_optimizations();
     d->setup_actions();
 
     d->blit_prog = make_blit_program();
@@ -848,6 +887,11 @@ void QuestXR::begin_frame() {
                 XrSessionBeginInfo sbi{XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
                 if (XR_SUCCEEDED(xrBeginSession(impl_->session, &sbi))) {
                     impl_->session_running = true;
+                    VR_LOGI("OpenXR session running");
+                    if (!impl_->opt_applied) {
+                        impl_->apply_quest_optimizations();
+                        impl_->opt_applied = true;
+                    }
                 }
             } else if (sc->state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(impl_->session);
