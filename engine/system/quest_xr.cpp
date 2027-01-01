@@ -18,7 +18,6 @@ QuestXR& QuestXR::instance() {
 QuestXR::~QuestXR() = default;
 bool QuestXR::start(std::string&) { return false; }
 void QuestXR::stop() {}
-bool QuestXR::is_running() const { return false; }
 void QuestXR::begin_frame() {}
 void QuestXR::end_frame(uint32_t, int, int) {}
 void QuestXR::poll_input() {}
@@ -111,8 +110,6 @@ struct QuestXR::Impl {
     XrSystemId system_id = XR_NULL_SYSTEM_ID;
     XrSession session = XR_NULL_HANDLE;
     XrSpace local_space = XR_NULL_HANDLE;
-    XrSpace view_space = XR_NULL_HANDLE;
-    XrSessionState session_state = XR_SESSION_STATE_UNKNOWN;
     bool session_running = false;
     bool focused = false;
     bool ext_perf = false;
@@ -217,8 +214,6 @@ struct QuestXR::Impl {
     GLsizei laser_count = 0;
     GLuint hand_vbo[2] = {0, 0};
     GLsizei hand_count[2] = {0, 0};
-    GLuint item_vbo[9] = {};
-    GLsizei item_count[9] = {};
 
     bool create_swapchain(XrSwapchainData& sc, int width, int height, bool with_depth) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0,
@@ -413,14 +408,8 @@ struct QuestXR::Impl {
                 const Mat4 model = mat4_from_quat_pos(hp.orientation.x, hp.orientation.y, hp.orientation.z, hp.orientation.w,
                                                       hp.position.x, hp.position.y, hp.position.z);
                 draw_mesh(hand_vbo[hand], hand_count[hand], vp, model, flicker);
-                if (hand == 1) {
-                    const int idx = static_cast<int>(vr.equipped_item);
-                    if (idx > 0 && idx < 9 && item_vbo[idx]) {
-                        draw_mesh(item_vbo[idx], item_count[idx], vp, model, flicker);
-                    }
-                    if ((vr.comfort.quick_menu_open || (!backdrop_only && !vr.in_title_menu && (vr.in_game_menu || vr.in_dialogue))) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
-                        draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
-                    }
+                if (hand == 1 && (vr.comfort.quick_menu_open || (!backdrop_only && !vr.in_title_menu && (vr.in_game_menu || vr.in_dialogue))) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
+                    draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
                 }
             }
             glDisableVertexAttribArray(0);
@@ -756,8 +745,6 @@ bool QuestXR::start(std::string& error) {
     XrReferenceSpaceCreateInfo rsci{XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, XR_REFERENCE_SPACE_TYPE_LOCAL,
                                     {{0, 0, 0, 1}, {0, 0, 0}}};
     xrCreateReferenceSpace(d->session, &rsci, &d->local_space);
-    rsci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
-    xrCreateReferenceSpace(d->session, &rsci, &d->view_space);
 
     uint32_t view_count = 0;
     xrEnumerateViewConfigurationViews(d->xr_instance, d->system_id, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
@@ -849,11 +836,6 @@ bool QuestXR::start(std::string& error) {
         d->hand_vbo[hand] = upload_mesh(hm);
         d->hand_count[hand] = static_cast<GLsizei>(hm.size());
     }
-    for (int i = 1; i < 9; ++i) {
-        const auto im = build_item_mesh(static_cast<VrEquippedItem>(i));
-        d->item_vbo[i] = upload_mesh(im);
-        d->item_count[i] = static_cast<GLsizei>(im.size());
-    }
 
     impl_ = d;
 
@@ -884,9 +866,6 @@ void QuestXR::stop() {
         if (impl_->hand_vbo[hand]) glDeleteBuffers(1, &impl_->hand_vbo[hand]);
         if (impl_->hand_spaces[hand] != XR_NULL_HANDLE) xrDestroySpace(impl_->hand_spaces[hand]);
     }
-    for (int i = 1; i < 9; ++i) {
-        if (impl_->item_vbo[i]) glDeleteBuffers(1, &impl_->item_vbo[i]);
-    }
     if (impl_->lit_prog) glDeleteProgram(impl_->lit_prog);
     if (impl_->vignette_prog) glDeleteProgram(impl_->vignette_prog);
     if (impl_->blit_vbo) glDeleteBuffers(1, &impl_->blit_vbo);
@@ -899,14 +878,11 @@ void QuestXR::stop() {
     impl_->destroy_swapchain(impl_->menu_swapchain);
     if (impl_->action_set != XR_NULL_HANDLE) xrDestroyActionSet(impl_->action_set);
     if (impl_->local_space != XR_NULL_HANDLE) xrDestroySpace(impl_->local_space);
-    if (impl_->view_space != XR_NULL_HANDLE) xrDestroySpace(impl_->view_space);
     if (impl_->session != XR_NULL_HANDLE) xrDestroySession(impl_->session);
     if (impl_->xr_instance != XR_NULL_HANDLE) xrDestroyInstance(impl_->xr_instance);
     delete impl_;
     impl_ = nullptr;
 }
-
-bool QuestXR::is_running() const { return impl_ && impl_->session_running; }
 
 void QuestXR::begin_frame() {
     if (!impl_) return;
@@ -917,7 +893,6 @@ void QuestXR::begin_frame() {
     while (xrPollEvent(impl_->xr_instance, &ev) == XR_SUCCESS) {
         if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             const auto* sc = reinterpret_cast<const XrEventDataSessionStateChanged*>(&ev);
-            impl_->session_state = sc->state;
             if (sc->state == XR_SESSION_STATE_READY) {
                 XrSessionBeginInfo sbi{XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
                 if (XR_SUCCEEDED(xrBeginSession(impl_->session, &sbi))) {
@@ -1003,9 +978,6 @@ void QuestXR::begin_frame() {
             for (int eye = 0; eye < 2; ++eye) {
                 const XrView& xv = impl_->views[eye];
                 VrEyePose& out = vr.eyes[eye];
-                out.pos_x = xv.pose.position.x;
-                out.pos_y = xv.pose.position.y;
-                out.pos_z = xv.pose.position.z;
                 const float rx = xv.pose.position.x - impl_->origin_x;
                 const float ry = xv.pose.position.y - impl_->origin_y;
                 const float rz = xv.pose.position.z - impl_->origin_z;
@@ -1045,7 +1017,7 @@ void QuestXR::begin_frame() {
 }
 
 void QuestXR::poll_input() {
-    if (!impl_ || !impl_->session_running || impl_->action_set == XR_NULL_HANDLE) return;
+    if (!impl_ || !impl_->session_running || !impl_->focused || impl_->action_set == XR_NULL_HANDLE) return;
     VrState& vr = VrState::get();
 
     XrActiveActionSet aas{impl_->action_set, XR_NULL_PATH};

@@ -53,7 +53,7 @@ HdView::HdView(World& world, Drawing& drawing, Picture& picture, HdView* first)
       third_view_(world.memory.names.number("NovaThirdView")), third_flight_(world.memory.names.number("NovaThirdFlight")),
       third_x_(world.memory.names.number("NovaThirdAtX")), third_y_(world.memory.names.number("NovaThirdAtY")),
       third_through_(world.memory.names.number("NovaThirdThrough")), third_door_(world.memory.names.number("NovaThirdDoor")),
-      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
+      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), inv_name_(world.memory.names.number("Inventory")), item_data_name_(world.memory.names.number("ItemData")), amount_name_(world.memory.names.number("Amount")), assists_name_(world.memory.names.number("NovaAssists")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
     game_view_.aim(1);
     scene_.camera = game_view_;
     watch_.on = true;
@@ -99,11 +99,11 @@ void HdView::sync_vr_globals() {
     globals.set(vr_world_name_, Value((!is_game_menu_open()) ? 1.0 : 0.0));
 
     // Sync player hearts for VR damage/low-health haptics and apply optional temporary QA dev cheats.
-    const Value* inv_val = globals.find(world_.memory.names.number("Inventory"));
+    const Value* inv_val = globals.find(inv_name_);
     Struct* inv = inv_val ? inv_val->structure() : nullptr;
-    const Value* items_val = inv ? inv->find(world_.memory.names.number("ItemData")) : nullptr;
+    const Value* items_val = inv ? inv->find(item_data_name_) : nullptr;
     Array* items = items_val ? items_val->array() : nullptr;
-    const Name amount_name = world_.memory.names.number("Amount");
+    const Name amount_name = amount_name_;
     if (items && items->values.size() > 40) {
         if (Struct* heart = items->values[17].structure()) {
             const Value* hv_val = heart->find(amount_name);
@@ -119,7 +119,7 @@ void HdView::sync_vr_globals() {
                 const double cap = std::max(read_number(heart_max->find(amount_name), 20.0), 3.0);
                 heart->set(amount_name, Value(cap));
             }
-            const Value* assists_val = globals.find(world_.memory.names.number("NovaAssists"));
+            const Value* assists_val = globals.find(assists_name_);
             if (Array* assists = assists_val ? assists_val->array() : nullptr) {
                 if (!assists->values.empty()) assists->values[0] = Value(true);
             }

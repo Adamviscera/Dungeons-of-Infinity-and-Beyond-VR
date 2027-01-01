@@ -121,7 +121,7 @@ bool Screen::resize() {
     gl_.BindTexture(gl::kTexture2D, texture_);
     // Every device can draw into one with alpha.
     gl_.TexImage2D(gl::kTexture2D, 0, static_cast<int>(gl::kRgba), width_, height_, 0, gl::kRgba, gl::kByte, nullptr);
-    const uint32_t filter = VrState::get().active ? gl::kLinear : gl::kNearest;
+    const int filter = static_cast<int>(VrState::get().active ? gl::kLinear : gl::kNearest);
     gl_.TexParameteri(gl::kTexture2D, gl::kMinFilter, filter);
     gl_.TexParameteri(gl::kTexture2D, gl::kMagFilter, filter);
     gl_.TexParameteri(gl::kTexture2D, gl::kWrapS, gl::kClampToEdge);

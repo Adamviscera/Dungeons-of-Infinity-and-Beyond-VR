@@ -29,7 +29,6 @@ Mat4 mat4_mul(const Mat4& a, const Mat4& b);
 Mat4 mat4_from_quat_pos(float qx, float qy, float qz, float qw, float px, float py, float pz);
 Mat4 mat4_view_from_quat_pos(float qx, float qy, float qz, float qw, float px, float py, float pz);
 Mat4 mat4_proj_from_fov(float angle_left, float angle_right, float angle_up, float angle_down, float znear, float zfar);
-Mat4 mat4_yaw_y(float yaw_rad);
 
 // Extract yaw (clockwise from north), pitch (positive = looking down), and roll (head tilt) in degrees.
 void quat_to_camera_angles(float qx, float qy, float qz, float qw, float& yaw_deg, float& pitch_deg, float& roll_deg);
@@ -37,7 +36,6 @@ float wrap_angle_deg(float deg);
 
 // Procedural 3D meshes
 std::vector<VrVertex> build_link_hand_mesh(bool is_right);
-std::vector<VrVertex> build_item_mesh(VrEquippedItem item);
 std::vector<VrVertex> build_laser_mesh();
 
 // GLES2 shader & VBO helpers (compiled only when BEYOND_QUEST_VR is defined)

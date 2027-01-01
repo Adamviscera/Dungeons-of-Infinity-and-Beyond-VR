@@ -17,7 +17,6 @@ public:
     bool start(std::string& error);
     void stop();
 
-    bool is_running() const;
 
     // Poll OpenXR events, wait/begin the next VR frame, locate stereo views, and sync Touch Plus input.
     void begin_frame();

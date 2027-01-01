@@ -13,18 +13,6 @@ enum class VrCameraMode : int {
     kFirstPerson = 1,  // First-person from Link's eyes (hero sprite hidden)
 };
 
-enum class VrEquippedItem : int {
-    kDefault = 0,
-    kBow = 1,
-    kBomb = 2,
-    kHookshot = 3,
-    kBoomerang = 4,
-    kHammer = 5,
-    kRod = 6,
-    kLantern = 7,
-    kPotion = 8,
-};
-
 struct VrFov {
     float angle_left = -0.8f;   // radians (typically negative)
     float angle_right = 0.8f;   // radians (typically positive)
@@ -33,10 +21,6 @@ struct VrFov {
 };
 
 struct VrEyePose {
-    // Raw eye position in meters in OpenXR LOCAL space.
-    float pos_x = 0.0f;
-    float pos_y = 0.0f;
-    float pos_z = 0.0f;
     // Full 6DoF per-eye offset in meters relative to the recentered origin,
     // rotated into Hyrule world axes (+X east, +Y south, +Z up) and including true 3D IPD.
     float world_offset_x = 0.0f;
@@ -47,7 +31,6 @@ struct VrEyePose {
     float pitch_deg = 0.0f;  // positive = looking down (matches TiltedCamera::Follow::down)
     float roll_deg = 0.0f;   // head tilt roll in degrees
     VrFov fov;
-    uint32_t framebuffer = 0;
     int width = 0;
     int height = 0;
 };
@@ -118,19 +101,17 @@ struct VrState {
     bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
     bool in_title_menu = false;      // True when 3D Vista title screen is active
     bool in_game_menu = false;       // True when full-screen pause/inventory/map/chess menu is open
-    bool in_dialogue = false;
+    bool in_dialogue = false;        // True when an in-world dialog box (chest, NPC, sign) is open
     float player_world_x = 0.0f;
     float player_world_y = 0.0f;
-    bool has_player_world = false;        // True when an in-world dialog box (chest, NPC, sign) is open
+    bool has_player_world = false;
     bool loading_world = false;      // True while 3D VR gameplay room/shaders are initializing
 
     VrCameraMode mode = VrCameraMode::kFirstPerson;
-    VrEquippedItem equipped_item = VrEquippedItem::kDefault;
     int player_hearts = -1;         // Populated by HdView when available (-1 = unknown)
 
     float snap_yaw_deg = 0.0f;      // Accumulated right-stick snap/smooth turn yaw in degrees
     float base_yaw_deg = 0.0f;      // Recentered HMD yaw offset in degrees
-    float units_per_meter = 16.0f;  // Base game units per meter
 
     VrEyePose eyes[2];
     VrControllerInput input;
