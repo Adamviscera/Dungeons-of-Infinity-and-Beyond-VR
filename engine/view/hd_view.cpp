@@ -53,7 +53,7 @@ HdView::HdView(World& world, Drawing& drawing, Picture& picture, HdView* first)
       third_view_(world.memory.names.number("NovaThirdView")), third_flight_(world.memory.names.number("NovaThirdFlight")),
       third_x_(world.memory.names.number("NovaThirdAtX")), third_y_(world.memory.names.number("NovaThirdAtY")),
       third_through_(world.memory.names.number("NovaThirdThrough")), third_door_(world.memory.names.number("NovaThirdDoor")),
-      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
+      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
     game_view_.aim(1);
     scene_.camera = game_view_;
     watch_.on = true;
@@ -79,14 +79,9 @@ HdView::~HdView() {
 double HdView::global(Name name, double otherwise) const { return read_number(world_.scripts.globals().find(name), otherwise); }
 
 bool HdView::is_game_menu_open() const {
-    if (world_.first(menu_game_) || world_.first(inventory_) || world_.first(map_obj_) ||
-        world_.first(dialogue_box_) || world_.first(chess_board_)) return true;
-    if (global(paused_, 0) > 0.5) {
-        Instance* const cam = world_.first(things_.camera());
-        const bool in_transition = cam && read_number(cam->find(passes_), 0) != 0;
-        if (!in_transition) return true;
-    }
-    return false;
+    // Only treat full-screen UI screens as floating flat menus; dialogs (chests, NPCs, signs) float transparently in-world.
+    return world_.first(menu_game_) || world_.first(inventory_) || world_.first(map_obj_) ||
+           world_.first(chess_board_);
 }
 
 void HdView::sync_vr_globals() {
@@ -101,6 +96,7 @@ void HdView::sync_vr_globals() {
                                 : static_cast<double>(vr.snap_yaw_deg);
     const double norm_yaw = std::fmod(std::fmod(move_yaw, 360.0) + 360.0, 360.0);
     globals.set(third_turn_, Value(norm_yaw));
+    globals.set(vr_world_name_, Value((!is_game_menu_open()) ? 1.0 : 0.0));
 
     // Sync player hearts for VR damage/low-health haptics and apply optional temporary QA dev cheats.
     const Value* inv_val = globals.find(world_.memory.names.number("Inventory"));
@@ -157,7 +153,7 @@ void HdView::sync_vr_globals() {
 // game stands still (Play::holds). In another window only the pixels change.
 HdView::Step HdView::next_step(const Size& shown) {
     int own = std::clamp(static_cast<int>(global(wanted_quality_, 0)), 0, kQualities);
-    if (VrState::get().active && own == 0) own = 2;  // Default to Quality::kLight on Quest 3 VR (4x lower per-eye fill & VRAM, no 3rd-pass mirror FBO)
+    if (VrState::get().active && own == 0) own = 3;  // Default to Quality::kFull for crisp native-sharp Quest 3 VR
     const int window = steps_in(shown);
     const bool is_chosen = !on_ || own != own_, is_turned = window != std::exchange(window_scale_, window);
     sight_ = std::exchange(covered_, Workshop::Sight::kRooms);
@@ -544,7 +540,7 @@ void HdView::begin_picture() {
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
     if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 960;
+        constexpr int kVrMaxScene = 1536;
         if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
             const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
             fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
@@ -936,8 +932,12 @@ void HdView::end() {
     }
     VrState& vr = VrState::get();
     const bool menu_open = vr.active && is_game_menu_open();
-    if (vr.active) vr.in_game_menu = menu_open;
-    if (vr.active && vr.should_render && vr.callbacks.begin_hud && vr.rendered_world && !menu_open) {
+    const bool dialogue_open = vr.active && (world_.first(dialogue_box_) != nullptr);
+    if (vr.active) {
+        vr.in_game_menu = menu_open;
+        vr.in_dialogue = dialogue_open;
+    }
+    if (vr.active && vr.should_render && vr.callbacks.begin_hud && vr.rendered_world && !menu_open && !dialogue_open) {
         int hw = 0, hh = 0;
         const uint32_t hud_fb = vr.callbacks.begin_hud(vr.callbacks.user, &hw, &hh);
         if (hud_fb && hw > 0 && hh > 0) {
@@ -991,6 +991,7 @@ bool HdView::draw_again(double much) {
     again_ = false;
     if (VrState::get().active) {
         VrState::get().in_game_menu = is_game_menu_open();
+        VrState::get().in_dialogue = (world_.first(dialogue_box_) != nullptr);
     }
     graphics_.draw_rest(rest_, signs_.look_back(early()));
     graphics_.set_settings(before);
@@ -1295,6 +1296,24 @@ void HdView::draw_rooms(float early) {
         dark = contents.slide.darkness(contents.slide.part(at.x, at.y), speed, early);
     }
     if (stage.is_black() || is_hidden_ || dark >= 1 - 0.5 / 255) {
+        VrState& vr = VrState::get();
+        if (vr.active && vr.should_render && vr.callbacks.begin_eye && from_behind_) {
+            const uint32_t prev_fb = graphics_.window_framebuffer();
+            const int prev_w = graphics_.window_width();
+            const int prev_h = graphics_.window_height();
+            for (int eye = 0; eye < 2; ++eye) {
+                int ew = 0, eh = 0;
+                const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
+                if (!eye_fb || ew <= 0 || eh <= 0) continue;
+                graphics_.push_external_target(eye_fb, ew, eh);
+                graphics_.clear(kBlack);
+                graphics_.pop_external_target(prev_fb, prev_w, prev_h);
+                vr.callbacks.end_eye(vr.callbacks.user, eye);
+            }
+            vr.rendered_world = true;
+            vr.in_title_menu = false;
+            return;
+        }
         darken(1);
         window_.cover(kBlack);
         return;
@@ -1361,45 +1380,47 @@ void HdView::draw_rooms(float early) {
         if (flight) shaders_.go_around(true);
         VrState& vr = VrState::get();
         if (vr.active && vr.should_render && vr.callbacks.begin_eye && from_behind_) {
-            const bool hide_hero_fp = (vr.mode == VrCameraMode::kFirstPerson);
-            if (hide_hero_fp) {
-                fp_stands_.clear();
-                fp_stands_.reserve(stands_.size());
-                for (const Stand& s : stands_) {
-                    if (!(s.type && s.type->hero)) fp_stands_.push_back(s);
-                }
-                stands_.swap(fp_stands_);
-            }
+            Instance* const link_inst = world_.first(things_.link());
+            const int link_state = link_inst ? static_cast<int>(read_number(link_inst->find(link_state_name_), 0)) : 0;
+            const bool chest_scene = (link_state == 8 || link_state == 9);  // kOpensChest / kHoldsUp
+            const bool is_fp = (vr.mode == VrCameraMode::kFirstPerson);
+            const bool hide_hero_fp = is_fp && (link_state != 9);  // Show Link holding up treasure during kHoldsUp
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
             // Human-scale 6DoF calibration: 15.0 game units/m in FP (~1.60m Link height) and 18.5 units/m in 3P
             // for natural sword-reach stereo depth perception and grand medieval castle proportions.
-            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 15.0 : 18.5;
+            const double world_scale = is_fp ? 15.0 : 18.5;
             const TiltedCamera::Follow base_follow = follower_.eye();
             const double pi = std::acos(-1.0);
             const double rad_to_deg = 180.0 / pi;
             const double deg_to_rad = pi / 180.0;
-            // Resolve the wall-safe 3D camera rig anchor from base_follow so HMD rotation pivots strictly around
-            // the player's own eyes (zero orbiting boom-arm swing, and tilting up/down can never dip under the floor).
+            // Resolve the wall-safe 3D camera rig anchor. In First-Person VR, lock directly to Link's exact world
+            // position (bypassing Follower inertia/coasting) so hitting a barrier stops the camera immediately.
+            // During chest-opening / item-obtain scenes, gently step back ~1.4m south so the glowing chest and
+            // rising treasure frame cleanly in front of the player with the transparent in-world dialog box.
             const double rig_turn = base_follow.turn * deg_to_rad;
             const double rig_down = base_follow.down * deg_to_rad;
             const double rig_back = base_follow.away * std::cos(rig_down);
-            const double target_rig_x = base_follow.x - rig_back * std::sin(rig_turn);
-            const double target_rig_y = base_follow.y + rig_back * std::cos(rig_turn);
-            const double target_rig_z = std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
-            // Natural spring-damped camera inertia & seamless 3P/FP room transitions (glides smoothly across door slides).
+            const Instance* const fp_link = is_fp ? link_inst : nullptr;
+            const double chest_back_y = (is_fp && chest_scene) ? 22.0 : 0.0;
+            const double chest_up_z = (is_fp && chest_scene) ? 4.0 : 0.0;
+            const double target_rig_x = fp_link ? fp_link->x : (base_follow.x - rig_back * std::sin(rig_turn));
+            const double target_rig_y = fp_link ? (fp_link->y + chest_back_y) : (base_follow.y + rig_back * std::cos(rig_turn));
+            const double target_rig_z = fp_link ? (scene_.around_z + 18.0 + chest_up_z) : std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
+            // Tight, wall-safe camera tracking (instant lock in normal FP, smooth glide for chest scenes, 3P, and doorways).
             Instance* const cam_inst = world_.first(things_.camera());
             const bool in_room_transition = cam_inst && read_number(cam_inst->find(passes_), 0) != 0;
             const double delta_dist = vr_rig_init_ ? std::hypot(target_rig_x - vr_rig_x_, target_rig_y - vr_rig_y_) : 999.0;
-            if (!vr_rig_init_ || delta_dist > 260.0) {
+            const bool smooth_chest_return = is_fp && (chest_scene || (delta_dist > 1.5 && delta_dist < 32.0));
+            if (!vr_rig_init_ || delta_dist > 96.0 || (is_fp && !in_room_transition && !smooth_chest_return)) {
                 vr_rig_x_ = target_rig_x;
                 vr_rig_y_ = target_rig_y;
                 vr_rig_z_ = target_rig_z;
                 vr_rig_init_ = true;
             } else {
-                const double smooth_xy = in_room_transition ? 0.22 : (vr.mode == VrCameraMode::kFirstPerson ? 0.55 : 0.36);
-                const double smooth_z = in_room_transition ? 0.20 : 0.28;
+                const double smooth_xy = chest_scene ? 0.16 : (in_room_transition ? (is_fp ? 0.65 : 0.45) : (is_fp ? 0.25 : 0.42));
+                const double smooth_z = chest_scene ? 0.16 : (in_room_transition ? 0.45 : 0.35);
                 vr_rig_x_ += (target_rig_x - vr_rig_x_) * smooth_xy;
                 vr_rig_y_ += (target_rig_y - vr_rig_y_) * smooth_xy;
                 vr_rig_z_ += (target_rig_z - vr_rig_z_) * smooth_z;
@@ -1407,6 +1428,33 @@ void HdView::draw_rooms(float early) {
             const double rig_x = vr_rig_x_;
             const double rig_y = vr_rig_y_;
             const double rig_z = vr_rig_z_;
+            // Frustum & distance culling for actors, items, and props (zero-alloc reuse via vr_stands_).
+            const double head_yaw = static_cast<double>(vr.eyes[0].yaw_deg) * deg_to_rad;
+            const double fwd_x = std::sin(head_yaw);
+            const double fwd_y = -std::cos(head_yaw);
+            const double right_x = std::cos(head_yaw);
+            const double right_y = std::sin(head_yaw);
+            const bool is_outdoors = rooms_.current() && rooms_.current()->place.is_outdoors;
+            const double max_dist = is_outdoors ? 820.0 : 480.0;
+            const double max_dist_sq = max_dist * max_dist;
+            vr_stands_.clear();
+            vr_stands_.reserve(stands_.size());
+            for (const Stand& s : stands_) {
+                if (hide_hero_fp && s.type && s.type->hero) continue;
+                const bool always_keep = (s.chest >= 0) || (s.rises >= 0) || (s.type && (s.type->hero || s.type->held || s.type->boss));
+                if (!always_keep) {
+                    const double dx = s.middle - rig_x;
+                    const double dy = s.spot.y - rig_y;
+                    const double d2 = dx * dx + dy * dy;
+                    if (d2 > max_dist_sq) continue;
+                    const double depth = dx * fwd_x + dy * fwd_y;
+                    if (depth < -52.0) continue;
+                    const double lat = std::fabs(dx * right_x + dy * right_y);
+                    if (lat > std::max(depth, 0.0) * 1.65 + 72.0) continue;
+                }
+                vr_stands_.push_back(s);
+            }
+            stands_.swap(vr_stands_);
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
                 const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
@@ -1448,7 +1496,7 @@ void HdView::draw_rooms(float early) {
             contents.reuse_world_passes = false;
             vr.rendered_world = true;
             vr.in_title_menu = false;
-            if (hide_hero_fp) stands_.swap(fp_stands_);
+            stands_.swap(vr_stands_);
         } else {
             finish(scene_.draw(contents), camera, lighting_, stage, own, early, static_cast<float>(1 - dark));
             if (old_view_) show_old_view(own, early);

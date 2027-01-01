@@ -5,6 +5,7 @@
 #include <iterator>
 #include <utility>
 
+#include "core/vr_state.h"
 #include "view/gate_arch.h"
 #include "view/hall.h"
 #include "view/hall_dressing.h"
@@ -162,7 +163,7 @@ void CastleWall::build(const std::vector<CastleBay>& bays) const {
         Modeller hangs = at(0.86);
         if (bay.great) hang_great_cloth(hangs, right_of(bay.middle), std::min((bay.to - bay.from) / 2 - 9, 25.0), std::max(bay.above_gate, kFoot), kBeam - 2.6, 4.2, site_.fine);
     }
-    upper(bays);
+    if (!VrState::get().active) upper(bays);
     moulding({{kBeam, 1.6}, {kBeam + 3, 1.6}, {kBeam + 3, 2.1}, {kBeam + 5, 2.1}, {kBeam + 5, 1.1}, {kBeam + 11, 1.1}, {kBeam + 11.6, 2.4}, {kBeam + 13, 3.6}, {kBeam + 14, 4.6}, {kCornice, 4.6}, {kCornice + 0.6, 4.2}}, places, stone(3, 0.86));
     moulding({{kCornice + 0.6, 4.2}, {kCornice + 1.2, -2}}, places, stone(2, 0.42));  // hardly any light gets up there
 }

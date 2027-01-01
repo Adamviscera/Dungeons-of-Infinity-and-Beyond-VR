@@ -219,18 +219,34 @@ void ClosedWalls::add(CellGrid::Storey storey, std::vector<Corner>& to, std::vec
             }
         }
         add_wall_caps(storey, inner_runs, to);
-        if (VrState::get().active) {
-            // Close the indoor castle/dungeon ceiling cleanly overhead (~4.2m human scale) to cut overdraw and void.
-            const float ceil_z = static_cast<float>(walls_.base() + walls_.high() + 29.0);
-            const float x0 = static_cast<float>(walls_.x() - 2 * kTile);
-            const float x1 = static_cast<float>(walls_.x() + (walls_.width() + 2) * kTile);
-            const float y0 = static_cast<float>(walls_.y() - 2 * kTile);
-            const float y1 = static_cast<float>(walls_.y() + (walls_.height() + 2) * kTile);
-            const uint32_t ceil_col = 0x80u | (0x80u << 8) | (static_cast<uint32_t>(38) << 16) | (static_cast<uint32_t>(180) << 24);
-            to.push_back({x0, y0, ceil_z, ceil_col, 0.0f, 0.0f});
-            to.push_back({x1, y0, ceil_z, ceil_col, 1.0f, 0.0f});
-            to.push_back({x1, y1, ceil_z, ceil_col, 1.0f, 1.0f});
-            to.push_back({x0, y1, ceil_z, ceil_col, 0.0f, 1.0f});
+        if (VrState::get().active && over_ != CellGrid::kStorey) {
+            // Close non-hall indoor rooms (corridors/caves without UpperStorey) with a tiled stone ceiling using the wall stone palette.
+            const bool has_courses = courses_ && courses_->has(storey);
+            const WallStones::Spot spot = WallStones::colour(WallStones::kOfTops);
+            const float ceil_z = static_cast<float>(walls_.base() + walls_.high() + 29.5);
+            const double x0 = walls_.x() - 2 * kTile, x1 = walls_.x() + (walls_.width() + 2) * kTile;
+            const double y0 = walls_.y() - 2 * kTile, y1 = walls_.y() + (walls_.height() + 2) * kTile;
+            const uint32_t col_a = 0x80u | (0x80u << 8) | (byte(255 * (WallCourses::kPlainInStone * 0.66)) << 16) | (byte(255 * WallCourses::kOnEdge) << 24);
+            const uint32_t col_b = 0x80u | (0x80u << 8) | (byte(255 * (WallCourses::kPlainInStone * 0.58)) << 16) | (byte(255 * WallCourses::kOnEdge) << 24);
+            constexpr double kStep = 2.0 * kTile;
+            int row_i = 0;
+            for (double sy = y0; sy < y1; sy += kStep, row_i++) {
+                const double ny = std::min(sy + kStep, y1);
+                int col_i = 0;
+                for (double sx = x0; sx < x1; sx += kStep, col_i++) {
+                    const double nx = std::min(sx + kStep, x1);
+                    const uint32_t col = ((row_i + col_i) % 2 == 0) ? col_a : col_b;
+                    const float u0 = static_cast<float>(has_courses ? spot.x + 0.25 + WallCourses::kRoof + WallCourses::kPlain : sx);
+                    const float u1 = static_cast<float>(has_courses ? spot.x + 0.75 + WallCourses::kRoof + WallCourses::kPlain : nx);
+                    const float v0 = static_cast<float>(has_courses ? spot.y + 0.25 : sy);
+                    const float v1 = static_cast<float>(has_courses ? spot.y + 0.75 : ny);
+                    // Downward-facing winding (opposite of add_quad's upward cap) so visible looking up from below
+                    to.push_back({static_cast<float>(sx), static_cast<float>(sy), ceil_z, col, u0, v0});
+                    to.push_back({static_cast<float>(nx), static_cast<float>(sy), ceil_z, col, u1, v0});
+                    to.push_back({static_cast<float>(nx), static_cast<float>(ny), ceil_z, col, u1, v1});
+                    to.push_back({static_cast<float>(sx), static_cast<float>(ny), ceil_z, col, u0, v1});
+                }
+            }
         }
     }
 }

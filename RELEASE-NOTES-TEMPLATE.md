@@ -1,28 +1,39 @@
-# Dungeons of Infinity and Beyond — Meta Quest 3 VR (`v0.2.0-alpha`)
+# Dungeons of Infinity and Beyond — Meta Quest 3 VR (`v0.2.3-alpha`)
 
 Unofficial native **full 6DoF OpenXR VR** build for **Meta Quest 3 / Quest 3S**, based on upstream [`saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond`](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) `v3.2.0`.
 
+## What's New in `v0.2.3-alpha`
+- **Restored Full Quality Graphics (`1536×1536` per eye @ 90 Hz):** Crisp edges and full-quality rendering paired with zero-allocation frustum/distance actor culling and right-eye pass/uniform reuse for smooth performance.
+- **Updated VR Defaults:** First-Person VR, Smooth Turn, 90 Hz refresh rate, and Original Art Tone are now enabled by default (all customizable anytime via the L3+R3 VR Settings Menu).
+- **Clean Startup & Original 3D Main Menu:** Fixed splash screen flickering over the title screen and restored the original 3D Vista main menu backdrop.
+- **Stereo-Converged Particles & Explosions:** Fixed doubled bomb explosions, duplicated glowing dust/moths around torches, and doubled halos by projecting 2D screen-space effects through each eye's OpenXR stereo frustum.
+- **First-Person Barrier Lock & Close-Up Visibility:** Eliminated forward camera coasting when hitting walls/barriers, pulled in the near-clip plane, and disabled First-Person thinning so nearby enemies, pots, torches, and consumables no longer disappear up close.
+- **Lowered Indoor Walls & Coffered Stone Ceilings:** Capped excessively tall indoor castle/dungeon void walls right at the ornate stone cornice and sealed indoor rooms overhead with coffered stone-slab ceilings and cross-beams using the room's own wall stone palette—removing the black void overhead while reducing vertex and fill-rate overhead.
+- **In-World Chest Opening & Transparent Floating Dialogs:** Opening chests and talking to NPCs no longer pops up an opaque black screen—dialog boxes now float transparently in 3D space right over the open chest, while the First-Person camera smoothly steps back to frame the glowing chest lid, light beams, and rising treasure.
+- **Cleaner Doorway Transitions:** Eliminated floating flat-screen popups during room fades and opened 3D doorway tunnels when approaching open doorways so you can see into the next room in both First-Person and Third-Person.
+- **Eliminated 5-Second GPU/OS Lockups:** Fixed from `v0.2.2-hotfix2` by keeping Android SurfaceView VSync/swap disabled while OpenXR owns display presentation.
+
 ## Highlights
-- **Full 6DoF Across the Entire Game:** Zero-latency head rotation (±80° pitch, 360° yaw, full roll) plus physical room-scale translation (lean around dungeon corners, crouch down to the floor, step sideways/forward) and exact 3D stereo IPD in both VR modes.
-- **Two VR Camera Modes (toggleable on the fly):** Directly-Behind-Link 3rd-Person VR and First-Person VR (hides Link's sprite and shows tracked 6DoF Link arms/hands).
-- **6DoF Link Arms, Hands, Shield & Motion-Swing Sword:** Tracked Quest Touch Plus controllers render Link's green tunic sleeves, leather gauntlets, left-hand Hylian-inspired forearm shield, and right-hand Master-inspired sword—physically swing your right hand in gameplay to slash with haptic feedback.
-- **3D Hyrule Dungeon Sanctum Startup Environment:** Launch into a torchlit 360° stone dungeon room with a golden Triforce wall crest instead of a black void.
-- **World-Locked Floating Screen & Comfort HUD:** Intro/title screens float stationary in 3D space (eliminating head-locked motion sickness), and the in-game HUD gently lazy-follows your view.
-- **Side-by-Side Install:** Uses package ID `io.github.saschb2b.beyond.vr` so it does not overwrite the flat Android APK.
+- **Full 6DoF Across the Entire Game:** Zero-latency head rotation (±80° pitch, 360° yaw, full roll) plus physical room-scale translation (lean around dungeon corners, crouch down to the floor, step sideways/forward) and exact 3D stereo IPD.
+- **Two VR Camera Modes (toggleable on the fly):** First-Person VR (default, with tracked 6DoF Link arms/hands) and Directly-Behind-Link Third-Person VR.
+- **In-Headset VR Settings Menu (Both Sticks Click):** Toggle camera mode, Smooth / Snap turning, comfort vignette, 72 / 80 / 90 Hz refresh rate, VR Natural vs. Classic controls, and art tone live inside VR.
+- **6DoF Motion Controls & Haptics:** Physically swing your right hand to slash, raise your left arm to block, draw the bow with both hands, and feel haptics on combat and damage.
+- **Side-by-Side & In-Place Updates:** Uses package ID `io.github.saschb2b.beyond.vr` so it installs alongside the flat Android APK and updates cleanly in-place via SideQuest without losing saves.
 
 ## Controls (Touch Plus)
 - **Headset (6DoF):** Look, lean, crouch, peek, and step naturally
 - **Right Hand Swing (6DoF):** Physical sword slash during gameplay
 - **Left Stick:** Move / menu navigation
-- **Right Stick (Left/Right):** 30° comfort snap-turn
-- **Right Stick Click:** Toggle Directly-Behind-Link 3P VR ↔ First-Person VR
+- **Right Stick (Left/Right):** Smooth turn (configurable to 30°/45° snap in VR Settings)
+- **Right Stick Click:** Toggle First-Person VR ↔ Directly-Behind-Link 3P VR
 - **Left Stick Click:** Recenter forward view, 6DoF origin, and floating screen
+- **Both Sticks Click:** Open / close VR Settings Menu
 - **A / B / X / Y:** Confirm/Interact, Sword/Back, Use Item, Map
 - **Triggers / Grips:** ZL (Lock-on) / ZR (Strafe) and L / R
 - **Left Menu:** Start / Pause
 
 ## Installation
-Sideload `Dungeons-of-Infinity-Quest3-VR.apk` via SideQuest or:
+Sideload `Dungeons-of-Infinity-Quest3-VR.apk` via SideQuest (drag and drop works for both fresh installs and in-place updates) or via ADB:
 ```bash
 adb install -r Dungeons-of-Infinity-Quest3-VR.apk
 ```

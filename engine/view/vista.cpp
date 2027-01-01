@@ -46,16 +46,6 @@ TiltedCamera::Sides Vista::around(const View& view, const Size& window) {
 }
 
 bool Vista::open(const Size& window, const Size& rooms, int own) {
-    if (VrState::get().active) {
-        // Drop the heavy 3D startup/title Vista in VR to avoid headset lag and white title jitter.
-        window_ = window;
-        is_open_ = true;
-        is_ready_ = true;
-        waits_ = false;
-        measured_ = true;
-        loaded_ = 1.0;
-        return true;
-    }
 #ifdef __APPLE__
     if (only_sky_) close();
 #endif
@@ -359,7 +349,7 @@ void Vista::look(const View& view) {
 }
 
 void Vista::draw(const View& view) {
-    if (!is_open_ || VrState::get().active) return;
+    if (!is_open_) return;
 #ifdef __APPLE__
     if (only_sky_) return draw_sky(view);
 #endif
@@ -568,8 +558,6 @@ void Vista::draw_behind() {
 void Vista::show(const Rectangle& to) {
     if (VrState::get().active) {
         VrState::get().in_title_menu = true;
-        graphics_.clear(0x00000000);
-        return;
     }
     if (!canvas_) return;
 #ifdef __APPLE__

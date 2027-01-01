@@ -122,19 +122,24 @@ function NovaPicture_Draw() {
     var width = layout.world_width;
     var height = layout.world_height;
     NovaPicture_PlaceView(layout);
-    var around = NovaHD_On() && NovaHD_DrawAround(0, 0, screen_w, screen_h);
-    if (!around && (width < screen_w || height < screen_h)) {
-        draw_set_color(c_black);
-        draw_rectangle(0, 0, screen_w, top - 1, false);
-        draw_rectangle(0, top + height, screen_w, screen_h, false);
-        draw_rectangle(0, 0, left - 1, screen_h, false);
-        draw_rectangle(left + width, 0, screen_w, screen_h, false);
-        draw_set_color(c_white);
-        if (NovaHD_On()) NovaSides_Light(layout);
+    var vr_transparent = variable_global_exists("NovaVRWorld") && global.NovaVRWorld;
+    if (vr_transparent) {
+        draw_clear_alpha(c_black, 0);
+    } else {
+        var around = NovaHD_On() && NovaHD_DrawAround(0, 0, screen_w, screen_h);
+        if (!around && (width < screen_w || height < screen_h)) {
+            draw_set_color(c_black);
+            draw_rectangle(0, 0, screen_w, top - 1, false);
+            draw_rectangle(0, top + height, screen_w, screen_h, false);
+            draw_rectangle(0, 0, left - 1, screen_h, false);
+            draw_rectangle(left + width, 0, screen_w, screen_h, false);
+            draw_set_color(c_white);
+            if (NovaHD_On()) NovaSides_Light(layout);
+        }
+        // The CRT shader rebuilds the pixels of the game, which a tilted picture no longer has
+        if (global.Users[global.UserIndex].Prefs[Pref.CRT] && !global.ArcadeVP_Show && !NovaHD_On()) NovaPicture_DrawCRT(NovaFrame, left, top, width, height);
+        else draw_surface_stretched(NovaFrame, left, top, width, height);
     }
-    // The CRT shader rebuilds the pixels of the game, which a tilted picture no longer has
-    if (global.Users[global.UserIndex].Prefs[Pref.CRT] && !global.ArcadeVP_Show && !NovaHD_On()) NovaPicture_DrawCRT(NovaFrame, left, top, width, height);
-    else draw_surface_stretched(NovaFrame, left, top, width, height);
 
     var is_page = !plays && (instance_exists(oInventory) || instance_exists(oMenu_Game) || instance_exists(oMap));
     if (!is_page && !instance_exists(oChessBoard) && !global.ArcadeVP_Show) NovaTouch_LookBehind(layout);

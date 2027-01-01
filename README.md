@@ -4,7 +4,7 @@
 
 **Step inside the HD-2D Zelda roguelike on Meta Quest 3 and Quest 3S.**
 
-[![Status](https://img.shields.io/badge/Status-Early%20Alpha%20(v0.2.0--alpha)-d97706?style=for-the-badge)](#current-status)
+[![Status](https://img.shields.io/badge/Status-Early%20Alpha%20(v0.2.3--alpha)-d97706?style=for-the-badge)](#current-status)
 [![Platform](https://img.shields.io/badge/Platform-Meta%20Quest%203%20%2F%203S-2563eb?style=for-the-badge)](#how-to-install)
 [![Runtime](https://img.shields.io/badge/Runtime-Native%20OpenXR%206DoF-16a34a?style=for-the-badge)](#what-to-expect)
 [![License](https://img.shields.io/badge/License-GPLv3-4b5563?style=for-the-badge)](LICENSE)
@@ -25,7 +25,7 @@
 
 <br>
 
-Play from right behind Link in third-person VR or switch straight into first-person at any time.<br>
+Step straight into Hyrule in first-person VR or switch to directly-behind-Link third-person at any time.<br>
 Swing your sword with real hand motion, raise your shield to block, reach out to tap floating menus, and lean around dungeon corners in full virtual reality.
 
 </div>
@@ -41,7 +41,7 @@ Swing your sword with real hand motion, raise your shield to block, reach out to
 <tr>
 <td width="50%" valign="top">
 <h3>Two Ways to Play</h3>
-Explore in third-person VR right behind Link, or click the right thumbstick at any time to step into first-person view.
+Explore in first-person VR right out of the box, or click the right thumbstick at any time to switch to third-person view right behind Link.
 </td>
 <td width="50%" valign="top">
 <h3>Natural Motion Controls</h3>
@@ -54,14 +54,14 @@ Swing your right hand to slash your sword, raise your left arm to block with you
 Reach out and tap menu options right on the floating screen, or aim from a distance with the golden pointer and pull the right trigger.
 </td>
 <td width="50%" valign="top">
-<h3>Built for VR Comfort</h3>
-Menus and intros appear on a steady floating screen inside a 3D torchlit dungeon room instead of moving with your face. Click both thumbsticks together to switch between snap turning, comfort vignetting, and smooth turning.
+<h3>In-Headset VR Settings</h3>
+Click both thumbsticks together anytime to open the dedicated VR Settings Menu—adjust camera mode, smooth or snap turning, comfort vignette, refresh rate (72 / 80 / 90 Hz), and controller layout without leaving VR.
 </td>
 </tr>
 <tr>
 <td colspan="2" valign="top">
 <h3>Tuned for Quest 3 and 3S</h3>
-Built to run smoothly at 90 Hz with crisp visuals and full movement tracking, so you can physically lean, crouch, and peek around dungeon corners.
+Full-quality 1536×1536 per-eye stereo rendering at 90 Hz with frustum culling, stereo-converged particles and explosions, doorway look-through, and full 6DoF tracking so you can lean, crouch, and peek around dungeon corners.
 </td>
 </tr>
 </table>
@@ -72,13 +72,15 @@ Built to run smoothly at 90 Hz with crisp visuals and full movement tracking, so
 
 ### Button Controls (Meta Quest Touch Plus)
 
+Both **VR Natural** (default) and **Classic** controller layouts can be selected in the VR Settings Menu.
+
 | Input | Gameplay | Menus & Inventory |
 | --- | --- | --- |
 | Left Stick | Move Link | Navigate options |
-| Right Stick (Left / Right) | Turn camera | — |
-| Right Stick Click | Switch Third-Person ↔ First-Person VR | — |
+| Right Stick (Left / Right) | Turn camera (Smooth Turn by default) | — |
+| Right Stick Click | Switch First-Person ↔ Third-Person VR | — |
 | Left Stick Click | Recenter your view and menu screen | Recenter menu screen |
-| Both Sticks Click | Switch comfort preset (30° snap / 45° snap + vignette / smooth) | — |
+| Both Sticks Click | Open / close VR Settings Menu | Open / close VR Settings Menu |
 | A | Interact, talk, open chests | Confirm |
 | B | Sword | Go back / Close |
 | X | Use equipped item | Equip item |
@@ -99,7 +101,7 @@ Built to run smoothly at 90 Hz with crisp visuals and full movement tracking, so
 ## How to Install
 
 1. Download the latest `Dungeons-of-Infinity-Quest3-VR.apk` file from the **Releases** page.
-2. Install it onto your Meta Quest 3 or Quest 3S using [SideQuest](https://sidequestvr.com/) (or via ADB from a computer).
+2. Install it onto your Meta Quest 3 or Quest 3S using [SideQuest](https://sidequestvr.com/) (or via ADB from a computer). Updating an existing install works in-place without wiping your saves.
 3. On your headset, open your **App Library**, change the top filter to **Unknown Sources**, and launch the game.
 
 <details>
@@ -123,26 +125,27 @@ adb install -r Dungeons-of-Infinity-Quest3-VR.apk
 
 ## Current Status
 
-This port is currently in **early alpha (`v0.2.0-alpha`)** and is actively tested on Meta Quest 3.
+This port is currently in **early alpha (`v0.2.3-alpha`)** and is actively tested on Meta Quest 3.
 
 <table>
 <tr>
 <td width="50%" valign="top">
 <h3>Working Now</h3>
 <ul>
-<li>Full 3D VR in both third-person and first-person views</li>
-<li>Free head movement, leaning, crouching, and seated or standing recentering</li>
-<li>3D dungeon startup room, floating menu screen, and in-game HUD</li>
-<li>Tracked hands, sword, shield, motion gestures, and touch or pointer menus</li>
-<li>90 Hz Quest 3 performance tuning and controller haptics</li>
+<li>Full 6DoF VR in First-Person (default) and Third-Person views with barrier-locked FP camera</li>
+<li>Free head movement, leaning, crouching, doorway look-through, coffered indoor stone ceilings, in-world chest opening with transparent floating dialogs, and seated or standing recentering</li>
+<li>In-headset VR Settings Menu (camera mode, smooth/snap turning, vignette, 72/80/90 Hz, VR Natural/Classic controls, art tone)</li>
+<li>Original 3D Vista main menu with themed startup splash, floating menu screen, and lazy-follow HUD</li>
+<li>Tracked hands, sword, shield, motion gestures, touch or pointer menus, and damage/action haptics</li>
+<li>Full-quality 1536×1536 @ 90 Hz Quest 3 rendering with stereo frustum culling and stereo-converged particles/explosions</li>
 </ul>
 </td>
 <td width="50%" valign="top">
 <h3>Coming Next</h3>
 <ul>
+<li>Reworked dark-fantasy art tone option (Original art tone is default while being refined)</li>
 <li>Automatic 3D item switching as you change equipped gear in-game</li>
-<li>Controller vibration feedback for taking damage and low health</li>
-<li>An in-headset comfort settings menu</li>
+<li>3D-extruded sprite meshes and optional local <code>.glb</code> custom model overrides</li>
 <li>A custom VR app icon and ongoing polish from playtesting</li>
 </ul>
 </td>
@@ -157,7 +160,7 @@ Found a bug or have an idea? Open an **Issue** or start a **Discussion** right h
 
 If you are reporting a bug, it helps a lot to include:
 - Your headset model (Quest 3 or Quest 3S) and Quest software version
-- Which version of the APK you installed (for example, `v0.2.0-alpha`)
+- Which version of the APK you installed (for example, `v0.2.3-alpha`)
 - Whether you were in first-person or third-person view, and what happened right before the issue
 
 ---

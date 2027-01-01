@@ -66,8 +66,8 @@ namespace {
 #define VR_LOGE(...) ((void)0)
 #endif
 
-constexpr int kHudWidth = 1280;
-constexpr int kHudHeight = 720;
+constexpr int kHudWidth = 1600;
+constexpr int kHudHeight = 900;
 constexpr float kSnapTurnThreshold = 0.65f;
 constexpr float kSnapTurnReset = 0.25f;
 constexpr float kPi = 3.14159265358979323846f;
@@ -153,6 +153,7 @@ struct QuestXR::Impl {
     bool prev_both_sticks = false;
     bool prev_menu_ptr_pressed = false;
     bool prev_in_game_menu = false;
+    bool prev_in_dialogue = false;
     bool prev_vr_menu_up = false;
     bool prev_vr_menu_down = false;
     bool prev_vr_menu_left = false;
@@ -164,9 +165,8 @@ struct QuestXR::Impl {
     bool menu_has_frame = false;
     bool menu_tex_allocated = false;
     int menu_hover_row = -1;
-    int applied_refresh_hz = 72;
+    int applied_refresh_hz = 90;
     int boot_ready_frames = 0;
-    bool was_in_title = false;
     std::vector<uint8_t> menu_rgba;
     float last_raw_yaw_deg = 0.0f;
     float screen_yaw_rad = 0.0f;
@@ -415,7 +415,7 @@ struct QuestXR::Impl {
                     if (idx > 0 && idx < 9 && item_vbo[idx]) {
                         draw_mesh(item_vbo[idx], item_count[idx], vp, model, flicker);
                     }
-                    if ((backdrop_only || vr.in_title_menu || vr.in_game_menu || vr.comfort.quick_menu_open) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
+                    if ((backdrop_only || vr.in_title_menu || vr.in_game_menu || vr.in_dialogue || vr.comfort.quick_menu_open) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
                         draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
                     }
                 }
@@ -445,13 +445,14 @@ struct QuestXR::Impl {
         }
         const bool vr_menu = vr.comfort.quick_menu_open;
         const bool game_menu = !vr_menu && prev_in_game_menu && !vr.in_title_menu;
-        const float dist = vr_menu ? 1.55f : (game_menu ? 1.85f : 1.95f);
+        const bool dialogue_only = !vr_menu && !game_menu && prev_in_dialogue && !vr.in_title_menu;
+        const float dist = vr_menu ? 1.55f : (dialogue_only ? 1.45f : (game_menu ? 1.80f : 1.65f));
         const float sy = std::sin(screen_yaw_rad), cy = std::cos(screen_yaw_rad);
-        const float quad_w = vr_menu ? 1.35f : (game_menu ? 1.95f : 2.05f);
+        const float quad_w = vr_menu ? 1.35f : (dialogue_only ? 1.65f : (game_menu ? 2.05f : 2.25f));
         const float menu_h = 1.35f * static_cast<float>(QuestVrMenu::kHeight) / static_cast<float>(QuestVrMenu::kWidth);
-        const float quad_h = vr_menu ? menu_h : (game_menu ? 1.10f : 1.15f);
+        const float quad_h = vr_menu ? menu_h : (dialogue_only ? 0.93f : (game_menu ? 1.15f : 1.27f));
         // Quad center & basis in LOCAL space
-        const float qcx = -dist * sy, qcy = (vr_menu || game_menu) ? 0.02f : 0.05f, qcz = -dist * cy;
+        const float qcx = -dist * sy, qcy = dialogue_only ? -0.04f : 0.02f, qcz = -dist * cy;
         const float rx_axis = cy, rz_axis = -sy;     // Quad +Right
         const float nx = sy, nz = cy;                // Quad normal pointing back toward player
 
@@ -585,7 +586,7 @@ struct QuestXR::Impl {
         auto* self = static_cast<Impl*>(user);
         if (eye != 0 && eye != 1) return;
         const VrState& vr = VrState::get();
-        if (vr.in_title_menu || vr.in_game_menu || vr.comfort.quick_menu_open || vr.mode == VrCameraMode::kFirstPerson || vr.comfort.comfort_vignette) {
+        if (vr.in_title_menu || vr.in_game_menu || vr.in_dialogue || vr.comfort.quick_menu_open || vr.mode == VrCameraMode::kFirstPerson || vr.comfort.comfort_vignette) {
             self->render_vr_overlay(eye, false);
         }
         self->release_swapchain(self->eye_swapchains[eye]);
@@ -764,9 +765,9 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1280);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1280);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1280, h > 0 ? h : 1280, true)) {
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1536);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1536);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1536, h > 0 ? h : 1536, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -937,6 +938,7 @@ void QuestXR::begin_frame() {
     vr.rendered_hud = false;
     vr.in_title_menu = false;
     vr.in_game_menu = false;
+    vr.in_dialogue = false;
     vr.loading_world = false;
     if (!impl_->session_running) return;
 
@@ -1105,7 +1107,7 @@ void QuestXR::poll_input() {
     }
 
     // Native VR menu direct-touch & laser-pointer interaction when in VR Settings, game menus, or title screen.
-    impl_->update_menu_pointer(vr.comfort.quick_menu_open || vr.in_title_menu || impl_->prev_in_game_menu || !impl_->has_world_frame, in.right_trigger);
+    impl_->update_menu_pointer(vr.comfort.quick_menu_open || vr.in_title_menu || impl_->prev_in_game_menu || impl_->prev_in_dialogue || !impl_->has_world_frame, in.right_trigger);
 
     // Dedicated native VR Settings Menu input handler (intercepts game controls while open).
     if (vr.comfort.quick_menu_open) {
@@ -1186,7 +1188,7 @@ void QuestXR::poll_input() {
     impl_->prev_vr_menu_a = impl_->prev_vr_menu_b = impl_->prev_vr_menu_click = false;
 
     // Turning: snap-turn (30° or 45°) or smooth-turn on Right Stick during active 3D gameplay.
-    const bool in_gameplay = impl_->has_world_frame && !impl_->prev_in_game_menu && !vr.in_title_menu;
+    const bool in_gameplay = impl_->has_world_frame && !impl_->prev_in_game_menu && !impl_->prev_in_dialogue && !vr.in_title_menu;
     if (in_gameplay) {
         if (vr.comfort.smooth_turn) {
             if (std::fabs(in.right_x) > 0.18f) {
@@ -1375,13 +1377,9 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                                             impl_->local_space, 2, proj_views};
 
     const bool submit_world = vr.should_render && (vr.rendered_world || (impl_->has_world_frame && fallback_texture == 0));
-    if (vr.in_title_menu) {
-        impl_->was_in_title = true;
-    }
     if (vr.rendered_world) {
         impl_->has_world_frame = true;
         impl_->has_game_frame = true;
-        impl_->was_in_title = false;
         impl_->last_world_views[0] = impl_->views[0];
         impl_->last_world_views[1] = impl_->views[1];
     } else if (fallback_texture != 0) {
@@ -1424,18 +1422,17 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         impl_->has_hud_frame = true;
     }
 
-    const bool allow_fallback_blit = !submit_world || vr.in_game_menu || vr.in_title_menu;
+    const bool dialogue_only = submit_world && vr.in_dialogue && !vr.in_game_menu && !vr.in_title_menu;
+    const bool allow_fallback_blit = !submit_world || vr.in_game_menu || vr.in_title_menu || dialogue_only;
     if (!submit_world && (vr.in_title_menu || (fallback_texture != 0 && fallback_width > 0 && fallback_height > 0))) {
         impl_->boot_ready_frames++;
     }
     const bool splash_holding = !submit_world && !impl_->has_game_frame && impl_->splash_tex != 0 &&
-                                (impl_->frame_counter < 240 || impl_->boot_ready_frames < 45);
-    const bool masking_vr_load = !submit_world && !vr.in_title_menu && impl_->splash_tex != 0 &&
-                                 (vr.loading_world || impl_->was_in_title);
+                                (impl_->boot_ready_frames < 15);
+    const bool masking_vr_load = !submit_world && vr.loading_world && impl_->splash_tex != 0;
     if (vr.should_render && !vr.rendered_hud && allow_fallback_blit && impl_->blit_prog) {
         const bool draw_splash = splash_holding || masking_vr_load ||
                                  (!impl_->has_game_frame && (fallback_texture == 0 || fallback_width <= 0 || fallback_height <= 0) && impl_->splash_tex != 0);
-        const bool title_with_backdrop = !draw_splash && vr.in_title_menu && impl_->splash_tex != 0 && fallback_texture != 0;
         const GLuint src_tex = draw_splash ? impl_->splash_tex : fallback_texture;
         if (src_tex != 0) {
             int hw = 0, hh = 0;
@@ -1447,25 +1444,15 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 glDisable(GL_DEPTH_TEST);
                 glDisable(GL_BLEND);
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                glClearColor(0.0f, 0.0f, 0.0f, (vr.in_title_menu && !title_with_backdrop) ? 0.0f : 1.0f);
+                glClearColor(0.0f, 0.0f, 0.0f, dialogue_only ? 0.0f : 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT);
                 glUseProgram(impl_->blit_prog);
                 glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, src_tex);
                 glBindBuffer(GL_ARRAY_BUFFER, impl_->blit_vbo);
                 glEnableVertexAttribArray(0);
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-                if (title_with_backdrop) {
-                    glBindTexture(GL_TEXTURE_2D, impl_->splash_tex);
-                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                    glBindTexture(GL_TEXTURE_2D, fallback_texture);
-                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-                    glDisable(GL_BLEND);
-                } else {
-                    glBindTexture(GL_TEXTURE_2D, src_tex);
-                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-                }
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 glDisableVertexAttribArray(0);
                 glUseProgram(0);
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1500,10 +1487,10 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         }
     }
 
-    if (vr.in_game_menu && !impl_->prev_in_game_menu) {
-        // Snap floating pause/inventory/map menu directly in front of where the player is looking.
+    if ((vr.in_game_menu && !impl_->prev_in_game_menu) || (dialogue_only && !impl_->prev_in_dialogue)) {
+        // Snap floating menu or in-world dialog box directly in front of where the player is looking.
         impl_->screen_yaw_rad = -impl_->last_raw_yaw_deg * kDegToRad;
-    } else if (submit_world && !vr.in_game_menu && !vr.comfort.quick_menu_open) {
+    } else if (submit_world && !vr.in_game_menu && !dialogue_only && !vr.comfort.quick_menu_open) {
         const float target_yaw = -impl_->last_raw_yaw_deg * kDegToRad;
         float diff = target_yaw - impl_->screen_yaw_rad;
         while (diff > kPi) diff -= 2.0f * kPi;
@@ -1511,17 +1498,18 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         if (std::fabs(diff) > 0.38f) impl_->screen_yaw_rad += diff * 0.08f;
     }
     impl_->prev_in_game_menu = vr.in_game_menu;
+    impl_->prev_in_dialogue = dialogue_only;
 
-    const bool hud_only = submit_world && !vr.in_title_menu && !vr.in_game_menu;
+    const bool hud_only = submit_world && !vr.in_title_menu && !vr.in_game_menu && !dialogue_only;
     const bool game_menu = submit_world && vr.in_game_menu && !vr.in_title_menu;
-    const float dist = hud_only ? 1.60f : (game_menu ? 1.80f : 1.65f);
+    const float dist = hud_only ? 1.60f : (dialogue_only ? 1.45f : (game_menu ? 1.80f : 1.65f));
     const float sy = std::sin(impl_->screen_yaw_rad), cy = std::cos(impl_->screen_yaw_rad);
     const float half_yaw = impl_->screen_yaw_rad * 0.5f;
     const XrPosef quad_pose{
         {0.0f, std::sin(half_yaw), 0.0f, std::cos(half_yaw)},
-        {-dist * sy, hud_only ? -0.05f : (game_menu ? 0.02f : 0.02f), -dist * cy},
+        {-dist * sy, hud_only ? -0.05f : (dialogue_only ? -0.04f : 0.02f), -dist * cy},
     };
-    const XrExtent2Df quad_size = hud_only ? XrExtent2Df{1.50f, 0.84f} : (game_menu ? XrExtent2Df{2.05f, 1.15f} : XrExtent2Df{2.25f, 1.27f});
+    const XrExtent2Df quad_size = hud_only ? XrExtent2Df{1.50f, 0.84f} : (dialogue_only ? XrExtent2Df{1.65f, 0.93f} : (game_menu ? XrExtent2Df{2.05f, 1.15f} : XrExtent2Df{2.25f, 1.27f}));
     XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
                                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                                      impl_->local_space, XR_EYE_VISIBILITY_BOTH,

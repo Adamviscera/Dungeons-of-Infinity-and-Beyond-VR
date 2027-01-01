@@ -166,7 +166,9 @@ void DoorDrawing::walk(const Follower::Way& way, const TiltedCamera::Way& eye, d
         const Door::Middle middle = door.middle();
         const bool goes = way.much > kLeast && way.out > 0 && std::fabs(middle.x - way.x) + std::fabs(middle.y - way.y) < 1;
         const bool sees = is_walked(door, eye_x, eye_y) && static_cast<double>(eye.z) < (door.lower ? kLowerFloor : 0) + (door.vaulted ? gate_high(kGateSize) : kOverIt);
-        if (!found && (goes || sees || is_walked(door, x, y, door.secret ? kTouches : 0))) found = &door;
+        const bool vr_look = VrState::get().active && !door.secret && door.status == Door::kOpen &&
+                             (is_walked(door, x, y, 72.0) || is_walked(door, eye_x, eye_y, 72.0));
+        if (!found && (goes || sees || vr_look || is_walked(door, x, y, door.secret ? kTouches : 0))) found = &door;
     }
     if (found) walked_ = *found;
     open_ = std::clamp(open_ + (!found ? -kGoes : found->secret ? kOpens : kComes) * static_cast<float>(passed), 0.0f, 1.0f);

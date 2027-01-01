@@ -12,7 +12,7 @@ namespace beyond {
 namespace {
 constexpr double kNearest = 100;  // to what is still told apart
 constexpr double kDegree = 3.14159265358979323846 / 180;
-constexpr double kBegins = 6, kEnds = 6000;  // so far from an eye behind the player something can be seen
+constexpr double kBegins = 1.5, kEnds = 6000;  // near plane close enough (~10cm in VR) that nearby pots/enemies/items never clip
 
 Matrix matrix_of(const double (&numbers)[16]) {
     Matrix matrix;
@@ -527,6 +527,21 @@ TiltedCamera::Point TiltedCamera::project(double camera_x, double camera_y, doub
 TiltedCamera::Point TiltedCamera::on_screen(double right, double down, double height) const {
     // What lies behind the eye is far below the picture.
     const double far = std::max(away_ - down * sine_ - height * cosine_, is_around() ? kBegins : kNearest);
+    if (is_around() && xr_eye_.active) {
+        const double ex = right;
+        const double ey = down * cosine_ - height * sine_ - shift_;
+        const double tan_w = std::max(xr_eye_.tan_right - xr_eye_.tan_left, 1e-4);
+        const double tan_h = std::max(xr_eye_.tan_up - xr_eye_.tan_down, 1e-4);
+        const double sx = 2.0 / tan_w;
+        const double sy = 2.0 / tan_h;
+        const double ox = -(xr_eye_.tan_right + xr_eye_.tan_left) / tan_w;
+        const double oy = (xr_eye_.tan_up + xr_eye_.tan_down) / tan_h;
+        const double r = -xr_eye_.roll_deg * kDegree;
+        const double cr = std::cos(r), sr = std::sin(r);
+        const double ndc_x = (ex * (cr * sx) + ey * (-sr * sx)) / far + ox;
+        const double ndc_y = (ex * (sr * sy) + ey * (cr * sy)) / far + oy;
+        return {width_ * 0.5 * (1.0 + ndc_x), height_ * 0.5 * (1.0 + ndc_y), sx * width_ * 0.5 / far};
+    }
     const double across = off_x_ + right * across_ / far, below = off_y_ + (down * cosine_ - height * sine_ - shift_) * down_ / far;
     return {width_ / 2 * (1 + across * near_ + near_x_ * (1 - near_)), height_ / 2 * (1 + below * near_ + near_y_ * (1 - near_)),
             across_ * near_ * width_ / 2 / far};

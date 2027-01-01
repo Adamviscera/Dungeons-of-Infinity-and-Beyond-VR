@@ -9,6 +9,7 @@
 #include "view/hall_dressing.h"
 #include "view/paint_box.h"
 #include "view/storey_castle.h"
+#include "core/vr_state.h"
 #include "view/storey_mason.h"
 #include "view/wall_mass.h"
 
@@ -234,7 +235,7 @@ void FortressWall::build(const std::vector<CastleBay>& bays) const {
         Modeller hangs = at(0.86);
         if (bay.great) hang_torn_cloth(hangs, right_of(bay.middle), std::min((bay.to - bay.from) / 2 - 9, 25.0), std::max(kFoot + 2, bay.above_gate), kBeam - 2.6, 4.2, site_.fine);
     }
-    upper(bays);
+    if (!VrState::get().active) upper(bays);
 }
 
 // One wall after the other

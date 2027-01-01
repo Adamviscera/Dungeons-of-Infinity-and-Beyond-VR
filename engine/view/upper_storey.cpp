@@ -12,7 +12,10 @@
 #include "view/all_around.h"
 #include "view/corner_light.h"
 #include "view/floor_edges.h"
+#include "core/vr_state.h"
 #include "view/hall.h"
+#include "view/modeller.h"
+#include "view/paint_box.h"
 #include "view/room_cells.h"
 #include "view/sheet.h"
 #include "view/solids.h"
@@ -501,6 +504,81 @@ void find_pillars(UpperStorey& storey) {
     }
 }
 
+
+// Builds a coffered stone ceiling over indoor VR halls using the room's own wall stone palette,
+// sealing the room right at the cornice height and cutting out the tall black void above.
+void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
+    if (!VrState::get().active || storey.runs.empty()) return;
+    double max_z = storey.crown + 64.0;
+    const size_t v_from = static_cast<size_t>(std::max(0, storey.mass)) * 4;
+    const size_t v_to = std::min(storey.corners.size(), static_cast<size_t>(std::max(0, storey.walls)) * 4);
+    for (size_t i = v_from; i < v_to; i++) {
+        const double z = static_cast<double>(storey.corners[i].z);
+        if (z > storey.crown + 8.0 && z < storey.crown + 115.0) max_z = std::max(max_z, z);
+    }
+    const double ceil_z = std::clamp(max_z, storey.crown + 64.0, storey.crown + 106.0);
+    const float clamp_z = static_cast<float>(ceil_z + 1.0);
+    for (size_t i = v_from; i < storey.corners.size(); i++) {
+        if (storey.corners[i].z > clamp_z) storey.corners[i].z = clamp_z;
+    }
+
+    const double x0 = site.walls.x() - kTile;
+    const double x1 = site.walls.x() + (site.walls.width() + 1) * kTile;
+    const double y0 = site.walls.y() - kTile;
+    const double y1 = site.walls.y() + (site.walls.height() + 1) * kTile;
+    const double span_x = x1 - x0;
+    const double span_y = y1 - y0;
+    if (span_x <= 1.0 || span_y <= 1.0) return;
+
+    // Right-handed ceiling space: +X east, +Y north (world -Y), +Z down into room (world -Z)
+    ModelSpace space{};
+    space.corner = {x0, y1, ceil_z};
+    space.right = {1, 0, 0};
+    space.down = {0, -1, 0};
+    space.out = {0, 0, -1};
+    space.light = 0.72;
+    space.light_out = 0.0;
+    space.light_down = 0.0;
+    space.least = 0.24;
+    space.whole = true;
+
+    Modeller model(space, site.fine, storey.corners);
+    constexpr double kBay = 48.0;
+    const int cols = std::max(1, static_cast<int>(std::ceil(span_x / kBay)));
+    const int rows = std::max(1, static_cast<int>(std::ceil(span_y / kBay)));
+    const double dx = span_x / cols;
+    const double dy = span_y / rows;
+
+    // Stone ceiling slabs matching the room's own wall masonry palette
+    for (int r = 0; r < rows; r++) {
+        const double ly0 = r * dy, ly1 = (r + 1) * dy;
+        for (int c = 0; c < cols; c++) {
+            const double lx0 = c * dx, lx1 = (c + 1) * dx;
+            const double dice = static_cast<double>(((r * 13 + c * 7) % 11)) / 10.0 - 0.5;
+            const double shade = ((r + c) % 2 == 0) ? 0.68 : 0.62;
+            Modeller::Paint slab = tinted(site.kind, own_paint(site.kind, shade), dice);
+            slab.foot = 1;
+            model.surface(1, 1, slab, [&](double a, double b) {
+                return Vector{lx0 + (lx1 - lx0) * a, ly0 + (ly1 - ly0) * b, 0.0};
+            });
+        }
+    }
+
+    // Structural stone cross-beams along bay seams for depth and framing
+    Modeller::Paint beam = wall_paint(site.kind, 1, 0.54);
+    beam.foot = 1;
+    constexpr double kHalfBeam = 2.2;
+    constexpr double kDrop = 2.6;
+    for (int c = 1; c < cols; c++) {
+        const double bx = c * dx;
+        model.block({bx - kHalfBeam, 0.0, -0.2}, {bx + kHalfBeam, span_y, kDrop}, 0.35, beam);
+    }
+    for (int r = 1; r < rows; r++) {
+        const double by = r * dy;
+        model.block({0.0, by - kHalfBeam, -0.2}, {span_x, by + kHalfBeam, kDrop}, 0.35, beam);
+    }
+}
+
 }  // namespace
 
 // The walls at the sides go on a little behind the low one in the south. But where they end in a corner with another one there is no dark.
@@ -589,6 +667,7 @@ bool StoreyBuilder::step() {
             part_by_run(storey_, first_, of_face_);
             storey_.frame = count();
             add(hall_.frame);
+            if (!hall_.is_broken) add_vr_ceiling(site_, storey_);
             storey_.quads = storey_.moving = storey_.over = count();
             find_pillars(storey_);
             if (hall_.seams) storey_.seams = hall_.seams(site_);

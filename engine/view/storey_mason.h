@@ -7,7 +7,10 @@
 // Plain data in and out, so it can be tested by itself.
 #pragma once
 
+#include <algorithm>
 #include <vector>
+
+#include "core/vr_state.h"
 
 #include "draw/graphics.h"
 #include "view/modeller.h"
@@ -56,7 +59,7 @@ public:
         return place == run_.from && run_.begins > 0 ? place - kInto : place == run_.to && run_.ends > 0 ? place + kInto : place;
     }
     double left_end(double from, double to) const { return right_of(is_turned() ? to : from); }  // of what goes from one to the other
-    double top() const { return UpperStorey::kHigh - crown_; }  // where nobody looks any more
+    double top() const { return VrState::get().active ? std::min(UpperStorey::kHigh - crown_, 106.0) : (UpperStorey::kHigh - crown_); }  // capped in VR to match indoor ceiling
     double floor() const { return floor_ - crown_; }            // of the room
     Modeller at(double light) const;
     Paint stone(int tone, double light = 1) const;  // of the wall below, from the dark of its joints (0) to its lightest (4)

@@ -1,4 +1,5 @@
 #include "view/scene.h"
+#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -546,13 +547,20 @@ void Scene::draw_around(const Frame& frame, const Contents& contents) {
     if (is_outside) graphics_.clear(0);
     else draw_back(frame, contents);
     air_.begin(frame, contents.flying ? *contents.flying : contents.effects.particles(), contents.effects.shown(), contents.effects.pieces(), &water);
-    if (!has_cut_) thinning_.clear();
-    before_him_.clear();
-    hung_.gather(before_him_);
-    doors_.gather(before_him_);
-    thinning_.update(rooms_, bodies_, contents.stands, before_him_, camera, around_x, around_y, around_z, passed_, !has_cut_);
-    thinning_.dodging.update(walk);
-    broken_.begin(frame, contents.early);
+    if (!contents.reuse_world_passes) {
+        const VrState& vr_scene = VrState::get();
+        if (vr_scene.active && vr_scene.mode == VrCameraMode::kFirstPerson) {
+            thinning_.clear();
+        } else {
+            if (!has_cut_) thinning_.clear();
+            before_him_.clear();
+            hung_.gather(before_him_);
+            doors_.gather(before_him_);
+            thinning_.update(rooms_, bodies_, contents.stands, before_him_, camera, around_x, around_y, around_z, passed_, !has_cut_);
+            thinning_.dodging.update(walk);
+        }
+        broken_.begin(frame, contents.early);
+    }
     standing_.begin(frame, {&structure_, &shadows_, light_map_.canvas(), nullptr, &thinning_});
     put_cut(&contents);
     const RoomModels::Watched watched(rooms_, camera);
@@ -619,6 +627,19 @@ void Scene::draw_around(const Frame& frame, const Contents& contents) {
 // What the shaders of the scene need for that (ShaderSet): a pixel of something is there or not, what lies before an eye in a cliff opens, and the wall where
 // there is a way through it. The walls around him lean back as far as the eye has climbed them. Nothing of it for any other eye.
 void Scene::put_cut(const Contents* contents) {
+    if (contents && contents->reuse_world_passes) {
+        // Right eye in stereo VR: only update Viewer position on the relief shaders instead of re-uploading all ~250 uniforms.
+        static constexpr ShaderSet::Kind kReliefKinds[] = {
+            ShaderSet::kRelief, ShaderSet::kReliefFloorDry, ShaderSet::kReliefWallDry, ShaderSet::kReliefWall
+        };
+        for (const ShaderSet::Kind kind : kReliefKinds) {
+            if (!shaders_.has(kind)) continue;
+            graphics_.set_shader(shaders_[kind]);
+            put(graphics_, "Viewer", {static_cast<float>(camera.eye().x), static_cast<float>(camera.eye().y), static_cast<float>(camera.eye().z), 1.0f});
+        }
+        graphics_.set_shader(-1);
+        return;
+    }
     constexpr double kChest = 13, kHead = 16, kClear = 10, kClearOutside = 3, kClearOfWay = -12, kHangs = 10, kEye = 6;
     const bool in_wall = contents && opens > 0.02;
     float opened = 0, of_wall = 0, before_heads = 0, before_bodies = 0, before_way = 0, beyond[3] = {0, 0, 1}, between[3] = {0, 0, 0}, far_at[2] = {0, 1}, floor_at = 0;

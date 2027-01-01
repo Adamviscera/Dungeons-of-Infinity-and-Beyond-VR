@@ -78,17 +78,17 @@ struct VrMenuPointer {
 
 struct VrComfortSettings {
     float snap_turn_deg = 30.0f;    // 30 or 45 degrees when smooth_turn == false
-    bool smooth_turn = false;       // Smooth yaw turning on right stick
+    bool smooth_turn = true;        // Smooth yaw turning on right stick
     bool motion_controls = true;    // 6DoF physical sword/bow/bomb/shield/item gestures
     bool comfort_vignette = false;  // Peripheral darkening during smooth locomotion
     bool hand_directed_move = false;  // Move relative to left hand yaw instead of headset yaw
     int camera_distance = 1;        // 3rd-person distance preset: 0 = Close (58), 1 = Standard (74), 2 = Wide (92)
     int haptics_level = 2;          // Touch Plus haptics strength: 0 = Off, 1 = Medium (60%), 2 = Full (100%)
-    int refresh_rate_hz = 72;       // Target Quest display refresh rate: 72 or 90 Hz
+    int refresh_rate_hz = 90;       // Target Quest display refresh rate: 72 or 90 Hz
     bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
     int quick_menu_cursor = 0;      // Selected row in VR Settings menu (0..8)
     bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu
-    bool dark_alttp_art = true;       // Moody ALttP dark-fantasy grading + ambient light scattering
+    bool dark_alttp_art = false;      // Moody ALttP dark-fantasy grading (Original default until reworked)
     bool vr_natural_controls = true;  // True = VR Natural (trigger attack/shield), False = Classic Gamepad
 #if defined(BEYOND_VR_DEV_CHEATS)
     bool cheat_infinite_hearts = false;  // Temporary QA cheat: full hearts / no heart loss
@@ -116,10 +116,11 @@ struct VrState {
     bool rendered_world = false;    // Set true by HdView when stereo 3D eyes were rendered this frame
     bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
     bool in_title_menu = false;      // True when 3D Vista title screen is active
-    bool in_game_menu = false;       // True when pause/inventory/map/dialogue/chess menu is open
+    bool in_game_menu = false;       // True when full-screen pause/inventory/map/chess menu is open
+    bool in_dialogue = false;        // True when an in-world dialog box (chest, NPC, sign) is open
     bool loading_world = false;      // True while 3D VR gameplay room/shaders are initializing
 
-    VrCameraMode mode = VrCameraMode::kBehindLink;
+    VrCameraMode mode = VrCameraMode::kFirstPerson;
     VrEquippedItem equipped_item = VrEquippedItem::kDefault;
     int player_hearts = -1;         // Populated by HdView when available (-1 = unknown)
 
