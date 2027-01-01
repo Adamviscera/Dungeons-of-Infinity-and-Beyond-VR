@@ -4,6 +4,17 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, quest-vr ]
+    tags: [ 'v*' ]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+
+concurrency:
+  group: quest-vr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 jobs:
   build-quest3-vr:
@@ -15,9 +26,17 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build cmake zip unzip python3 openjdk-17-jdk-headless
+          sudo apt-get install -y ninja-build cmake ccache zip unzip python3 openjdk-17-jdk-headless
+
+      - name: Restore cached Android SDK, NDK, SDL2, and OpenXR
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/quest-sdk
+          key: quest-sdk-ndk28c-api36-sdl23210-oxr1143-v1
 
       - name: Download Android NDK r28c, SDK 36, Build-Tools 36, SDL2 2.32.10, and Khronos OpenXR 1.1.43
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p /tmp/quest-sdk/{ndk,sdk,sdl2,openxr}
           cd /tmp/quest-sdk
@@ -25,22 +44,28 @@ jobs:
           curl -fsSL -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
           unzip -q ndk.zip -d ndk
           mv ndk/android-ndk-r28c ndk/current
+          rm -f ndk.zip
 
           curl -fsSL -o platform.zip https://dl.google.com/android/repository/platform-36_r02.zip
           unzip -q platform.zip -d sdk/platform-tmp
           cp sdk/platform-tmp/*/android.jar sdk/android.jar
+          rm -rf platform.zip sdk/platform-tmp
 
           curl -fsSL -o bt.zip https://dl.google.com/android/repository/build-tools_r36_linux.zip
           unzip -q bt.zip -d sdk/bt-tmp
           mv sdk/bt-tmp/* sdk/build-tools
+          rm -rf bt.zip sdk/bt-tmp
 
           curl -fsSL -o sdl2.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
           tar -xzf sdl2.tar.gz -C sdl2
+          rm -f sdl2.tar.gz
 
           curl -fsSL -o openxr.aar https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/1.1.43/openxr_loader_for_android-1.1.43.aar
           unzip -q openxr.aar -d openxr/aar
+          rm -f openxr.aar
 
       - name: Build SDL2 for Android arm64-v8a
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           cmake -G Ninja \
             -S /tmp/quest-sdk/sdl2/SDL2-2.32.10 \
@@ -53,9 +78,19 @@ jobs:
             -DSDL_STATIC=OFF \
             -DSDL_TEST=OFF
           cmake --build /tmp/quest-sdk/sdl2/build-arm64 --target install
+          rm -rf /tmp/quest-sdk/sdl2/build-arm64
+
+      - name: Restore ccache for C++ engine build
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: quest-ccache-${{ github.sha }}
+          restore-keys: |
+            quest-ccache-
 
       - name: Build Dungeons of Infinity Quest 3 VR (arm64-v8a)
         run: |
+          ccache --set-config=max_size=500M
           mkdir -p build-quest-out/lib/arm64-v8a build-quest-out/assets
           python3 engine/tools/additions.py game build-quest-out/assets/beyond.pack
 
@@ -63,6 +98,8 @@ jobs:
             -S engine \
             -B build-quest-cmake \
             -DCMAKE_TOOLCHAIN_FILE=/tmp/quest-sdk/ndk/current/build/cmake/android.toolchain.cmake \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
@@ -71,6 +108,7 @@ jobs:
             -DBEYOND_VERSION=3.2.0 \
             -DSDL2_DIR=/tmp/quest-sdk/sdl2/install-arm64/lib/cmake/SDL2
           cmake --build build-quest-cmake --target beyond
+          ccache -s
 
           cp build-quest-cmake/libmain.so build-quest-out/lib/arm64-v8a/
           cp /tmp/quest-sdk/sdl2/install-arm64/lib/libSDL2.so build-quest-out/lib/arm64-v8a/
@@ -83,12 +121,13 @@ jobs:
           BUILD_TOOLS_DIR: /tmp/quest-sdk/sdk/build-tools
           SDL2_JAVA_DIR: /tmp/quest-sdk/sdl2/SDL2-2.32.10/android-project/app/src/main/java
           REPO_ROOT: ${{ github.workspace }}
+          QUEST_KEYSTORE_B64: ${{ secrets.QUEST_KEYSTORE_B64 }}
+          QUEST_KEYSTORE_PASS: ${{ secrets.QUEST_KEYSTORE_PASS }}
+          QUEST_KEY_ALIAS: ${{ secrets.QUEST_KEY_ALIAS }}
+          QUEST_KEY_PASS: ${{ secrets.QUEST_KEY_PASS }}
         run: |
-          chmod +x platforms/quest/make.sh
-          platforms/quest/make.sh 3.2.0-vr 30200
-
-      - name: Upload Quest 3 VR APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Dungeons-of-Infinity-Quest3-VR-APK
-          path: build-quest-out/Dungeons-of-Infinity-Quest3-VR.apk
+          if [ -n "${QUEST_KEYSTORE_B64:-}" ]; then
+            echo "$QUEST_KEYSTORE_B64" \vert{} base64 -d > "$OUT_DIR/release.keystore"
+            export SIGN_KEYSTORE="$OUT_DIR/release.keystore"
+          fi
+          VER_NAME=$(python3 -c 'import
