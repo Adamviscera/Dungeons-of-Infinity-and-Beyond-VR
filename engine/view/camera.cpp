@@ -127,7 +127,48 @@ TiltedCamera::Follow TiltedCamera::between(const Follow& from, const Follow& to,
 }
 
 TiltedCamera::Places TiltedCamera::places(double wide, double high) const {
-    const double column = 2 / (wide * across_), row = 2 / (high * down_), out = shift_ * cosine_ + away_ * sine_;
+    const double out = shift_ * cosine_ + away_ * sine_;
+    const double eye_x = middle() - turned_sine_ * out;
+    const double eye_y = axis() + turned_cosine_ * out;
+    const double eye_z = away_ * cosine_ - shift_ * sine_;
+    if (is_around() && xr_eye_.active) {
+        // Screen pixel (u, v) in [0..wide] x [0..high] maps to unrolled eye-plane coordinates (ex, ey) at far = 1.
+        const double r = xr_eye_.roll_deg * kDegree;
+        const double cr = std::cos(r), sr = std::sin(r);
+        const double tan_w = xr_eye_.tan_right - xr_eye_.tan_left;
+        const double tan_h = xr_eye_.tan_up - xr_eye_.tan_down;
+        const double du = tan_w / wide;
+        const double dv = tan_h / high;
+        // At pixel (u, v):
+        //   rx = tan_left + u * du
+        //   ry = -tan_up + v * dv
+        // Unroll by +roll_deg (inverse of -roll_deg in on_screen):
+        //   ex = cr * rx - sr * ry
+        //   ey = sr * rx + cr * ry
+        // World ray for (ex, ey, far=1):
+        //   wx = turned_cosine_ * ex - turned_sine_ * (ey * cosine_ + sine_)
+        //   wy = turned_sine_   * ex + turned_cosine_ * (ey * cosine_ + sine_)
+        //   wz = -ey * sine_ - cosine_
+        const double ex0 = cr * xr_eye_.tan_left - sr * (-xr_eye_.tan_up);
+        const double ey0 = sr * xr_eye_.tan_left + cr * (-xr_eye_.tan_up);
+        const double dex_u = cr * du, dey_u = sr * du;
+        const double dex_v = -sr * dv, dey_v = cr * dv;
+        Places places;
+        places.at[0][0] = eye_x;
+        places.at[0][1] = turned_cosine_ * ex0 - turned_sine_ * (ey0 * cosine_ - sine_);
+        places.at[0][2] = turned_cosine_ * dex_u - turned_sine_ * (dey_u * cosine_);
+        places.at[0][3] = turned_cosine_ * dex_v - turned_sine_ * (dey_v * cosine_);
+        places.at[1][0] = eye_y;
+        places.at[1][1] = turned_sine_ * ex0 + turned_cosine_ * (ey0 * cosine_ - sine_);
+        places.at[1][2] = turned_sine_ * dex_u + turned_cosine_ * (dey_u * cosine_);
+        places.at[1][3] = turned_sine_ * dex_v + turned_cosine_ * (dey_v * cosine_);
+        places.at[2][0] = eye_z;
+        places.at[2][1] = -ey0 * sine_ - cosine_;
+        places.at[2][2] = -dey_u * sine_;
+        places.at[2][3] = -dey_v * sine_;
+        return places;
+    }
+    const double column = 2 / (wide * across_), row = 2 / (high * down_);
     const auto line = [&](double middle, double across, double down) {  // what a step to the right and one to the eye add
         const double by_column = across * column, by_row = down * cosine_ * row;
         return std::array<double, 4>{middle + down * out, -down * sine_ - across / across_ - down * cosine_ / down_, by_column, by_row};
@@ -135,7 +176,7 @@ TiltedCamera::Places TiltedCamera::places(double wide, double high) const {
     const std::array<double, 4> all[] = {line(middle(), turned_cosine_, -turned_sine_), line(axis(), turned_sine_, turned_cosine_)};
     Places places;
     for (int i = 0; i < 2; i++) std::copy(all[i].begin(), all[i].end(), places.at[i]);
-    const double height[] = {away_ * cosine_ - shift_ * sine_, sine_ / down_ - cosine_, 0, -sine_ * row};
+    const double height[] = {eye_z, sine_ / down_ - cosine_, 0, -sine_ * row};
     std::copy(std::begin(height), std::end(height), places.at[2]);
     return places;
 }

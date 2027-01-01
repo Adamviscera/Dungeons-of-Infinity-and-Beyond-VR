@@ -162,14 +162,24 @@ void DoorDrawing::walk(const Follower::Way& way, const TiltedCamera::Way& eye, d
     constexpr double kLeast = 0.02, kOverIt = 30, kTouches = 6;                // no wall lets him so near
     const double eye_x = static_cast<double>(eye.x), eye_y = static_cast<double>(eye.y);
     const Door* found = nullptr;
+    const Door* vr_closest = nullptr;
+    double vr_closest_d2 = 120.0 * 120.0;
+    const bool vr_on = VrState::get().active;
     for (const Door& door : rooms_.doors()) {
         const Door::Middle middle = door.middle();
         const bool goes = way.much > kLeast && way.out > 0 && std::fabs(middle.x - way.x) + std::fabs(middle.y - way.y) < 1;
         const bool sees = is_walked(door, eye_x, eye_y) && static_cast<double>(eye.z) < (door.lower ? kLowerFloor : 0) + (door.vaulted ? gate_high(kGateSize) : kOverIt);
-        const bool vr_look = VrState::get().active && !door.secret && door.status == Door::kOpen &&
-                             (is_walked(door, x, y, 72.0) || is_walked(door, eye_x, eye_y, 72.0));
-        if (!found && (goes || sees || vr_look || is_walked(door, x, y, door.secret ? kTouches : 0))) found = &door;
+        if (!found && (goes || sees || is_walked(door, x, y, door.secret ? kTouches : 0))) found = &door;
+        if (vr_on && !door.secret && !door.veiled && !door.hole && door.status == Door::kOpen) {
+            const double dx = middle.x - x, dy = middle.y - y;
+            const double d2 = dx * dx + dy * dy;
+            if (d2 < vr_closest_d2) {
+                vr_closest_d2 = d2;
+                vr_closest = &door;
+            }
+        }
     }
+    if (!found && vr_closest) found = vr_closest;
     if (found) walked_ = *found;
     open_ = std::clamp(open_ + (!found ? -kGoes : found->secret ? kOpens : kComes) * static_cast<float>(passed), 0.0f, 1.0f);
     illusion_.on_wall = false;
@@ -280,7 +290,14 @@ void DoorDrawing::draw_way(const Frame& frame, const RoomModel& room, const Door
     put(graphics_, "Stair", {static_cast<float>(stone >> 16) / 255, static_cast<float>(stone >> 8 & 255) / 255, static_cast<float>(stone & 255) / 255, shown});
     // One sees all of it from both of its ends.
     const Door::Middle middle = door.middle(), walked = walked_.middle();
-    const bool is_open = AllAround::is_on() && open_ > 0 && std::fabs(middle.x - walked.x) + std::fabs(middle.y - walked.y) < 1;
+    const VrState& vr = VrState::get();
+    bool vr_near_open = false;
+    if (vr.active && vr.has_player_world && !door.secret && !door.veiled && !door.hole && door.status == Door::kOpen) {
+        const double dx = middle.x - static_cast<double>(vr.player_world_x);
+        const double dy = middle.y - static_cast<double>(vr.player_world_y);
+        vr_near_open = (dx * dx + dy * dy <= 120.0 * 120.0);
+    }
+    const bool is_open = AllAround::is_on() && (vr_near_open || (open_ > 0 && std::fabs(middle.x - walked.x) + std::fabs(middle.y - walked.y) < 1));
     if (is_open) {
         // What is around him stays as light as it is while one of the rooms goes and the other one comes.
         const Look look(graphics_, shaders_, frame);
@@ -288,8 +305,8 @@ void DoorDrawing::draw_way(const Frame& frame, const RoomModel& room, const Door
         draw_model(frame, room, doorway);
         look.put_room(frame.lighting.room(room.index), room.present);
     }
-    put(graphics_, "Shut", is_open ? 1 - open_ : 1.0f);
-    if (door.secret || (is_open && open_ >= 1)) return;
+    put(graphics_, "Shut", vr_near_open ? 0.0f : (is_open ? 1 - open_ : 1.0f));
+    if (door.secret || vr_near_open || (is_open && open_ >= 1)) return;
     if (door.gate && door.vaulted) put(graphics_, "Around", 4.0f);
     draw_opening(frame, doorway);
     if (door.gate && door.vaulted) put(graphics_, "Around", 1.0f);
@@ -318,10 +335,19 @@ void DoorDrawing::draw_model(const Frame& frame, const RoomModel& room, const Do
     const Door& door = doorway.door;
     bool has_next = false;  // whether that one has a model of the other half
     float its_light = 0;
+    bool vr_beyond_shown = false;
     each(!door.lower, [&](const RoomModel& behind, const Doorway& other) {
         if (is_other_end(door, other.door)) has_next = true, its_light = frame.lighting.room(behind.index).open * behind.present;
     });
-    const bool leads_on = has_next || has_other(door);  // also while that room falls asleep behind him
+    if (VrState::get().active && door.beyond >= 0 && door.status == Door::kOpen && !door.secret && !door.veiled && !door.hole) {
+        rooms_.each([&](const RoomModel& behind) {
+            if (behind.index == door.beyond && behind.present > 0.05f) {
+                vr_beyond_shown = true;
+                its_light = std::max(its_light, frame.lighting.room(behind.index).open * behind.present);
+            }
+        });
+    }
+    const bool leads_on = has_next || vr_beyond_shown || has_other(door);  // also while that room falls asleep behind him
     const WallFrame::Place begins = doorway.frame.at(Door::kWide / 2, Door::kDeep, 0);
     const double half = door.across * (door.middle().x - begins.x) + door.down * (door.middle().y - begins.y), whole = has_next ? half : 2 * half;
     const bool gate = door.gate && door.vaulted;
@@ -374,7 +400,7 @@ void DoorDrawing::draw_model(const Frame& frame, const RoomModel& room, const Do
     const InDepth solid(graphics_, Graphics::kTested | Graphics::kHiding);
     for (const Part part : {kInside, kAround, kEnd, kFirstSide, kOtherSide}) {
         const bool is_side = part >= kFirstSide, is_first = part == kFirstSide;
-        if ((part == kEnd && leads_on) || (is_side && !room.relief.closed)) continue;
+        if ((part == kAround && VrState::get().active) || (part == kEnd && leads_on) || (is_side && !room.relief.closed)) continue;
         put(graphics_, "Stands", {static_cast<float>(is_side && door.down ? (is_first ? walls.west : walls.east) : door.x),
                                  static_cast<float>(is_side && door.across ? (is_first ? walls.north : walls.south) : door.y), 0});
         const WallMeshes::Mesh& mesh = model(part);

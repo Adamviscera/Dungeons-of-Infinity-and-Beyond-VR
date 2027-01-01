@@ -29,7 +29,7 @@ endif()
 option(BEYOND_TRACES "For the catalogue of all bodies (tools/bodies.py): the view tells which of its functions has built what" OFF)
 option(BEYOND_FUZZ "The programs of tests/fuzz, each with libFuzzer and all of these checks (tools/fuzz.py). Needs Clang" OFF)
 option(BEYOND_QUEST_VR "Build native Meta Quest 3 OpenXR VR port (First-Person & Behind-Link VR)" OFF)
-option(BEYOND_VR_DEV_CHEATS "Enable temporary VR QA dev cheats in VR Settings menu (disable before publish)" ON)
+option(BEYOND_VR_DEV_CHEATS "Enable temporary VR QA dev cheats in VR Settings menu (disable before publish)" OFF)
 set(BEYOND_OPENXR_DIR "" CACHE PATH "Unpacked Khronos openxr_loader_for_android AAR directory")
 
 add_compile_options(-ffp-contract=off)

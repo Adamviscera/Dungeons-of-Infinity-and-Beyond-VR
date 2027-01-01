@@ -37,7 +37,7 @@ void Lens::open(int width, int height, int wide) {
 void Lens::fit(int width, int height) {
     close();
     for (int i = 0; i < kLightAcross; i++) {
-        const int smaller = i <= kSoft ? 1 : i <= kWide ? wide_ : 2;
+        const int smaller = i <= kSoft ? (VrState::get().active ? 2 : 1) : i <= kWide ? wide_ : 2;
         canvases_[i] = add_canvas(width / smaller, height / smaller);
     }
 }
@@ -129,7 +129,7 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     const float look_night = dark_alttp ? std::min(mood.night + 0.12f, 1.0f) : mood.night;
     put(graphics_, "Look", {look_glow, look_corners, look_sat, look_night});
     // Reduce milky black-level lift in VR so stone, shadows, and details read with crisp contrast.
-    float lift = vr_lens.active ? from.lighting.lift() * 0.45f : from.lighting.lift();
+    float lift = vr_lens.active ? from.lighting.lift() * 0.85f : from.lighting.lift();
     if (dark_alttp) {
         lift = std::min(lift + (inside_room ? 0.14f : 0.09f), 0.65f);
     }

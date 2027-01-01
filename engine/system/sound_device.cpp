@@ -6,6 +6,7 @@
 #endif
 
 #include "core/log.h"
+#include "core/vr_state.h"
 
 namespace beyond {
 
@@ -100,7 +101,7 @@ bool SoundDevice::start_device() {
     block_ = given.samples;
     floats_ = given.format == AUDIO_F32SYS;
     source_.set_rate(source_.mixer, rate_);
-    SDL_PauseAudioDevice(device_, paused_ || background_);
+    SDL_PauseAudioDevice(device_, paused_ || background_ || vr_muted_.load());
     return true;
 }
 
@@ -129,7 +130,12 @@ bool SoundDevice::update() {
         next_try_ = SDL_GetTicks() + 2000;
         if (start_device()) log_line("sound is back");
     }
-    return device_ != 0 && !paused_ && !background_;
+    const bool vr_unfocused = VrState::get().active && !VrState::get().focused;
+    if (vr_unfocused != vr_muted_.load()) {
+        vr_muted_.store(vr_unfocused);
+        if (device_ != 0) SDL_PauseAudioDevice(device_, paused_ || background_ || vr_unfocused);
+    }
+    return device_ != 0 && !paused_ && !background_ && !vr_muted_.load();
 }
 
 void SoundDevice::pause(bool on) {
@@ -137,7 +143,7 @@ void SoundDevice::pause(bool on) {
 #if defined(__EMSCRIPTEN__)
     if (send_orders_) return pause_worklet(on);
 #endif
-    if (device_ != 0) SDL_PauseAudioDevice(device_, paused_ || background_);
+    if (device_ != 0) SDL_PauseAudioDevice(device_, paused_ || background_ || vr_muted_.load());
 }
 
 void SoundDevice::fill(void* self, uint8_t* stream, int size) {
@@ -154,7 +160,7 @@ int SoundDevice::watch(void* self, SDL_Event* event) {
     // update() must not say that nothing plays while the device still does. So the order depends on the direction.
     const auto rest = [&](bool on) {
         if (!on) device.background_ = false;
-        if (device.device_ != 0) SDL_PauseAudioDevice(device.device_, device.paused_ || on);
+        if (device.device_ != 0) SDL_PauseAudioDevice(device.device_, device.paused_ || on || device.vr_muted_.load());
         if (on) device.background_ = true;
     };
     switch (event->type) {

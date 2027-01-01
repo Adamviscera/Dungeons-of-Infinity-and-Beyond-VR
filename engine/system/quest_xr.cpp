@@ -219,6 +219,17 @@ struct QuestXR::Impl {
     GLsizei hand_count[2] = {0, 0};
     GLuint item_vbo[9] = {};
     GLsizei item_count[9] = {};
+    GLuint shared_depth_rb = 0;
+    int shared_depth_w = 0;
+    int shared_depth_h = 0;
+    using PfnInvalidateFb = void (*)(GLenum, GLsizei, const GLenum*);
+    PfnInvalidateFb fn_invalidate_fb = nullptr;
+
+    void discard_depth() const {
+        if (!fn_invalidate_fb) return;
+        const GLenum att = GL_DEPTH_ATTACHMENT;
+        fn_invalidate_fb(GL_FRAMEBUFFER, 1, &att);
+    }
 
     bool create_swapchain(XrSwapchainData& sc, int width, int height, bool with_depth) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0,
@@ -250,10 +261,21 @@ struct QuestXR::Impl {
             glBindFramebuffer(GL_FRAMEBUFFER, buf.fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, buf.image, 0);
             if (with_depth) {
-                glGenRenderbuffers(1, &buf.depth_rb);
-                glBindRenderbuffer(GL_RENDERBUFFER, buf.depth_rb);
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
-                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, buf.depth_rb);
+                if (!shared_depth_rb) {
+                    glGenRenderbuffers(1, &shared_depth_rb);
+                    glBindRenderbuffer(GL_RENDERBUFFER, shared_depth_rb);
+                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+                    shared_depth_w = width;
+                    shared_depth_h = height;
+                }
+                if (shared_depth_w == width && shared_depth_h == height) {
+                    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, shared_depth_rb);
+                } else {
+                    glGenRenderbuffers(1, &buf.depth_rb);
+                    glBindRenderbuffer(GL_RENDERBUFFER, buf.depth_rb);
+                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+                    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, buf.depth_rb);
+                }
             }
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -437,6 +459,7 @@ struct QuestXR::Impl {
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glUseProgram(0);
         glDisable(GL_DEPTH_TEST);
+        if (backdrop_only || draw_hands) discard_depth();
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
@@ -606,7 +629,7 @@ struct QuestXR::Impl {
     }
     static void cb_haptics(void* user, float left, float right, float seconds) {
         auto* self = static_cast<Impl*>(user);
-        if (!self->session_running || self->act_haptic == XR_NULL_HANDLE) return;
+        if (!self->session_running || !self->focused || self->act_haptic == XR_NULL_HANDLE) return;
         const int hlevel = VrState::get().comfort.haptics_level;
         const float hscale = (hlevel <= 0) ? 0.0f : (hlevel == 1 ? 0.6f : 1.0f);
         const XrDuration dur = static_cast<XrDuration>(std::clamp(seconds, 0.02f, 2.0f) * 1e9f);
@@ -770,9 +793,9 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1664);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1664);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1664, h > 0 ? h : 1664, true)) {
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1760);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1760);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1760, h > 0 ? h : 1760, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -857,6 +880,10 @@ bool QuestXR::start(std::string& error) {
         d->item_count[i] = static_cast<GLsizei>(im.size());
     }
 
+    d->fn_invalidate_fb = reinterpret_cast<Impl::PfnInvalidateFb>(eglGetProcAddress("glInvalidateFramebuffer"));
+    if (!d->fn_invalidate_fb) {
+        d->fn_invalidate_fb = reinterpret_cast<Impl::PfnInvalidateFb>(eglGetProcAddress("glDiscardFramebufferEXT"));
+    }
     impl_ = d;
 
     VrState& vr = VrState::get();
@@ -874,6 +901,7 @@ void QuestXR::stop() {
     if (!impl_) return;
     VrState& vr = VrState::get();
     vr.active = false;
+    vr.focused = true;
     vr.frame_open = false;
     vr.should_render = false;
     vr.callbacks = {};
@@ -898,6 +926,10 @@ void QuestXR::stop() {
     impl_->destroy_swapchain(impl_->eye_swapchains[1]);
     impl_->destroy_swapchain(impl_->hud_swapchain);
     impl_->destroy_swapchain(impl_->menu_swapchain);
+    if (impl_->shared_depth_rb) {
+        glDeleteRenderbuffers(1, &impl_->shared_depth_rb);
+        impl_->shared_depth_rb = 0;
+    }
     if (impl_->action_set != XR_NULL_HANDLE) xrDestroyActionSet(impl_->action_set);
     if (impl_->local_space != XR_NULL_HANDLE) xrDestroySpace(impl_->local_space);
     if (impl_->view_space != XR_NULL_HANDLE) xrDestroySpace(impl_->view_space);
@@ -932,13 +964,22 @@ void QuestXR::begin_frame() {
             } else if (sc->state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(impl_->session);
                 impl_->session_running = false;
+            } else if (sc->state == XR_SESSION_STATE_EXITING || sc->state == XR_SESSION_STATE_LOSS_PENDING) {
+                impl_->session_running = false;
+                impl_->focused = false;
+                VR_LOGI("OpenXR session ending (state=%d)", static_cast<int>(sc->state));
             }
-            impl_->focused = (sc->state == XR_SESSION_STATE_FOCUSED);
+            impl_->focused = impl_->session_running && (sc->state == XR_SESSION_STATE_FOCUSED);
+        } else if (ev.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
+            impl_->session_running = false;
+            impl_->focused = false;
+            VR_LOGE("OpenXR instance loss pending");
         }
         ev = {XR_TYPE_EVENT_DATA_BUFFER, nullptr, {}};
     }
 
     vr.active = impl_->session_running;
+    vr.focused = impl_->focused;
     vr.rendered_world = false;
     vr.rendered_hud = false;
     vr.in_title_menu = false;
@@ -982,6 +1023,10 @@ void QuestXR::begin_frame() {
                 impl_->origin_y = mid_y;
                 impl_->origin_z = mid_z;
                 impl_->origin_init = true;
+            } else if (impl_->has_world_frame && vr.mode == VrCameraMode::kFirstPerson && impl_->move_intensity > 0.25f) {
+                // Gently recenter horizontal 6DoF drift while walking so eyes stay aligned with Link's doorway hitbox.
+                impl_->origin_x += (mid_x - impl_->origin_x) * 0.08f;
+                impl_->origin_z += (mid_z - impl_->origin_z) * 0.08f;
             }
             const float total_yaw = wrap_angle_deg((raw_yaw - vr.base_yaw_deg) + vr.snap_yaw_deg);
             const float frame_yaw_rad = (vr.snap_yaw_deg - vr.base_yaw_deg) * kDegToRad;
@@ -1007,6 +1052,15 @@ void QuestXR::begin_frame() {
                 out.height = impl_->eye_swapchains[eye].height;
             }
         }
+    }
+
+    // VRC focus handling: pause input and haptics cleanly while Quest Navigator / Universal Menu is open.
+    if (!impl_->focused) {
+        impl_->move_intensity = 0.0f;
+        vr.input = {};
+        vr.input.connected = true;
+        vr.menu_pointer = {};
+        return;
     }
 
     // Contextual damage & low-health heartbeat haptics
@@ -1383,6 +1437,11 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
 
     const bool submit_world = vr.should_render && (vr.rendered_world || (impl_->has_world_frame && fallback_texture == 0));
     if (vr.rendered_world) {
+        if (!impl_->has_world_frame) {
+            // Auto-recenter 6DoF horizontal origin on entering the 3D VR world from the start menu.
+            impl_->origin_x = 0.5f * (impl_->views[0].pose.position.x + impl_->views[1].pose.position.x);
+            impl_->origin_z = 0.5f * (impl_->views[0].pose.position.z + impl_->views[1].pose.position.z);
+        }
         impl_->has_world_frame = true;
         impl_->has_game_frame = true;
         impl_->last_world_views[0] = impl_->views[0];

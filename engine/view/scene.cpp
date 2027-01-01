@@ -85,7 +85,7 @@ void Scene::open(Quality quality) {
     shadows_.open(quality, atlas);
     light_map_.open(quality, FloorPair::size(atlas));
     structure_.open(quality, atlas);
-    ground_fog_.open(quality);
+    if (!VrState::get().active) ground_fog_.open(quality);
 }
 
 bool Scene::prepare(const Size& size) {
@@ -278,7 +278,7 @@ void Scene::lay(const Frame& frame, const Contents& contents) {
     if (!contents.same_flat) finish_flat(contents);
     figures_.draw(contents.stands, camera, contents.lighting.mood().ambient);
     follow(contents);
-    ground_fog_.step(frame, contents.time, passed_, contents.effects.stirs());
+    if (!VrState::get().active) ground_fog_.step(frame, contents.time, passed_, contents.effects.stirs());
     // A picture that stays does not keep the light of lightning.
     if (!is_full(quality_)) {
         plants_.draw_for({frame.density, contents.rows > 0 ? contents.rows : size_.height, contents.lighting.wet(), rooms_.floor(), contents.lighting.snows(), contents.lighting.season()});
@@ -604,7 +604,7 @@ void Scene::draw_around(const Frame& frame, const Contents& contents) {
         frame.lighting.spots.draw_on_floor(graphics_, shaders_, camera);
         draw_mist(frame);
     }
-    {
+    if (!VrState::get().active) {
         const InDepth drifts(graphics_, kSeenThrough);
         ground_fog_.draw_around(frame);
     }
@@ -627,19 +627,6 @@ void Scene::draw_around(const Frame& frame, const Contents& contents) {
 // What the shaders of the scene need for that (ShaderSet): a pixel of something is there or not, what lies before an eye in a cliff opens, and the wall where
 // there is a way through it. The walls around him lean back as far as the eye has climbed them. Nothing of it for any other eye.
 void Scene::put_cut(const Contents* contents) {
-    if (contents && contents->reuse_world_passes) {
-        // Right eye in stereo VR: only update Viewer position on the relief shaders instead of re-uploading all ~250 uniforms.
-        static constexpr ShaderSet::Kind kReliefKinds[] = {
-            ShaderSet::kRelief, ShaderSet::kReliefFloorDry, ShaderSet::kReliefWallDry, ShaderSet::kReliefWall
-        };
-        for (const ShaderSet::Kind kind : kReliefKinds) {
-            if (!shaders_.has(kind)) continue;
-            graphics_.set_shader(shaders_[kind]);
-            put(graphics_, "Viewer", {static_cast<float>(camera.eye().x), static_cast<float>(camera.eye().y), static_cast<float>(camera.eye().z), 1.0f});
-        }
-        graphics_.set_shader(-1);
-        return;
-    }
     constexpr double kChest = 13, kHead = 16, kClear = 10, kClearOutside = 3, kClearOfWay = -12, kHangs = 10, kEye = 6;
     const bool in_wall = contents && opens > 0.02;
     float opened = 0, of_wall = 0, before_heads = 0, before_bodies = 0, before_way = 0, beyond[3] = {0, 0, 1}, between[3] = {0, 0, 0}, far_at[2] = {0, 1}, floor_at = 0;

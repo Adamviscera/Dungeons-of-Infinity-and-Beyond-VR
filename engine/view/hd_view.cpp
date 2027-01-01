@@ -540,7 +540,7 @@ void HdView::begin_picture() {
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
     if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 1664;
+        constexpr int kVrMaxScene = 1760;
         if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
             const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
             fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
@@ -1434,14 +1434,15 @@ void HdView::draw_rooms(float early) {
             const double rig_y = vr_rig_y_;
             const double rig_z = vr_rig_z_;
             // Frustum & distance culling for actors, items, and props (zero-alloc reuse via vr_stands_).
-            const double head_yaw = static_cast<double>(vr.eyes[0].yaw_deg) * deg_to_rad;
+            const double head_yaw = 0.5 * (static_cast<double>(vr.eyes[0].yaw_deg) + static_cast<double>(vr.eyes[1].yaw_deg)) * deg_to_rad;
             const double fwd_x = std::sin(head_yaw);
             const double fwd_y = -std::cos(head_yaw);
             const double right_x = std::cos(head_yaw);
             const double right_y = std::sin(head_yaw);
-            const bool is_outdoors = rooms_.current() && rooms_.current()->place.is_outdoors;
-            const double max_dist = is_outdoors ? 820.0 : 480.0;
+            const bool is_outdoors = rooms_.current() && (rooms_.current()->place.is_outdoors || rooms_.floor() == 0);
+            const double max_dist = is_outdoors ? 1100.0 : 560.0;
             const double max_dist_sq = max_dist * max_dist;
+            const bool fp_under_bridge = is_fp && link_inst && things_.is_on_lower(*link_inst) && rooms_.is_covered(link_inst->x, link_inst->y, true);
             vr_stands_.clear();
             vr_stands_.reserve(stands_.size());
             for (const Stand& s : stands_) {
@@ -1453,9 +1454,9 @@ void HdView::draw_rooms(float early) {
                     const double d2 = dx * dx + dy * dy;
                     if (d2 > max_dist_sq) continue;
                     const double depth = dx * fwd_x + dy * fwd_y;
-                    if (depth < -52.0) continue;
+                    if (depth < -96.0) continue;
                     const double lat = std::fabs(dx * right_x + dy * right_y);
-                    if (lat > std::max(depth, 0.0) * 1.65 + 72.0) continue;
+                    if (lat > std::max(depth, 0.0) * 2.1 + 96.0) continue;
                 }
                 vr_stands_.push_back(s);
             }
@@ -1473,10 +1474,27 @@ void HdView::draw_rooms(float early) {
                 ef.aspect = static_cast<double>(ew) / static_cast<double>(eh);
                 const double vfov = static_cast<double>(ep.fov.angle_up - ep.fov.angle_down) * rad_to_deg;
                 if (vfov > 40.0 && vfov < 130.0) ef.view = vfov;
-                // Full 6DoF physical head translation (leaning, peeking, crouching, stepping) + exact 3D stereo IPD.
-                ef.x = rig_x + static_cast<double>(ep.world_offset_x) * world_scale;
-                ef.y = rig_y + static_cast<double>(ep.world_offset_y) * world_scale;
+                // Full 6DoF physical head translation + exact 3D stereo IPD.
+                // In First-Person VR, keep 100% stereo IPD & vertical crouch/stand while clamping horizontal
+                // head-center lean to +/-3.0 units (~20cm) so eyes stay centered with Link's doorway hitbox.
+                const double mid_ox = 0.5 * (static_cast<double>(vr.eyes[0].world_offset_x) + static_cast<double>(vr.eyes[1].world_offset_x)) * world_scale;
+                const double mid_oy = 0.5 * (static_cast<double>(vr.eyes[0].world_offset_y) + static_cast<double>(vr.eyes[1].world_offset_y)) * world_scale;
+                const double ipd_ox = static_cast<double>(ep.world_offset_x) * world_scale - mid_ox;
+                const double ipd_oy = static_cast<double>(ep.world_offset_y) * world_scale - mid_oy;
+                double lean_x = mid_ox, lean_y = mid_oy;
+                if (is_fp) {
+                    const double lean_r = std::hypot(lean_x, lean_y);
+                    constexpr double kMaxFpLean = 3.0;
+                    if (lean_r > kMaxFpLean) {
+                        const double s = kMaxFpLean / lean_r;
+                        lean_x *= s;
+                        lean_y *= s;
+                    }
+                }
+                ef.x = rig_x + lean_x + ipd_ox;
+                ef.y = rig_y + lean_y + ipd_oy;
                 ef.z = std::max(rig_z + static_cast<double>(ep.world_offset_z) * world_scale, scene_.around_z + 6.0);
+                if (fp_under_bridge) ef.z = std::min(ef.z, -6.0);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);
                 eye_cam.lean(follower_.leaning());
@@ -1608,12 +1626,13 @@ void HdView::look_from_behind() {
     }
     const double other_x = global(third_x_, 0), other_y = global(third_y_, 0);
     double x = other_x > 0 ? other_x : link->x, y = other_x > 0 ? other_y : link->y - global(third_off_, 0);
-    if (Walls::Place before; other_x <= 0 && rooms_.stand_off(x, y, rooms_.is_low(x, y), before)) x = before.x, y = before.y;
+    const bool on_lower = other_x <= 0 && things_.is_on_lower(*link);
+    if (Walls::Place before; other_x <= 0 && rooms_.stand_off(x, y, VrState::get().active ? on_lower : rooms_.is_low(x, y), before)) x = before.x, y = before.y;
     // He goes into the castle through a hole in its wall. The eye waits before that.
     double deep = 0;
     if (const Door* const way = rooms_.find_way(x, y, deep); other_x <= 0 && way && way->hole) y += deep;
-    const ModelRooms rooms(rooms_, other_x <= 0 && things_.is_on_lower(*link));
-    scene_.around_z = rooms.floor_at(x, y);
+    const ModelRooms rooms(rooms_, on_lower);
+    scene_.around_z = (VrState::get().active && on_lower) ? rooms_.height_at(x, y, true) : rooms.floor_at(x, y);
     follower_.update(rooms, x, y, scene_.around_z, wish, aspect_, jumped_, passed_);
     scene_.opens = follower_.in_wall();
     scene_.around_x = x;

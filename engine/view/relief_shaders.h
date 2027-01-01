@@ -651,7 +651,7 @@ void main() {
     float sunk = !skinned ? 0.0 : depth_there() * (1.0 - ground);
     vec2 own = clamp((skin.rg - 0.6) * 2.5, 0.0, 1.0);
     own.x = mix(own.x, 0.5, moves);
-    vec3 colour = pixel.rgb * (skinned ? skin.a * 2.0 : 1.0) * (HasTrodden > 0.0 && off < 90.0 ? edge_shade(off) : 1.0);
+    vec3 colour = pixel.rgb * (skinned && skin.a >= 0.004 ? skin.a * 2.0 : 1.0) * (HasTrodden > 0.0 && off < 90.0 ? edge_shade(off) : 1.0);
 #ifdef AROUND
     if (plain && !roof) colour *= left_above(world);
 #endif

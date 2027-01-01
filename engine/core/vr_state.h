@@ -110,7 +110,8 @@ struct VrCallbacks {
 };
 
 struct VrState {
-    bool active = false;            // OpenXR session is running and focused
+    bool active = false;            // OpenXR session is running
+    bool focused = true;            // OpenXR session has user input/audio focus (false in Quest Navigator)
     bool frame_open = false;        // Currently inside xrBeginFrame..xrEndFrame
     bool should_render = false;     // xrWaitFrame returned shouldRender == XR_TRUE
     bool rendered_world = false;    // Set true by HdView when stereo 3D eyes were rendered this frame
