@@ -265,6 +265,27 @@ bool Graphics::reset_target() {
     return true;
 }
 
+void Graphics::push_external_target(uint32_t framebuffer, int width, int height) {
+    submit();
+    targets_.push_back(present_target());
+    window_framebuffer_ = framebuffer;
+    window_width_ = width;
+    window_height_ = height;
+    sent_.state.target = kNoTarget;
+    const Area all{0, 0, width, height};
+    const float fw = static_cast<float>(width), fh = static_cast<float>(height);
+    use_target({0, all, {}, view_matrix(0, 0, fw, fh), projection_matrix(fw, fh, true)});
+}
+
+void Graphics::pop_external_target(uint32_t prev_framebuffer, int prev_width, int prev_height) {
+    submit();
+    window_framebuffer_ = prev_framebuffer;
+    window_width_ = prev_width;
+    window_height_ = prev_height;
+    sent_.state.target = kNoTarget;
+    reset_target();
+}
+
 void Graphics::limit_view(const Area& part) {
     limited_ = part.width ? state_.target : -1;
     limit_ = part;

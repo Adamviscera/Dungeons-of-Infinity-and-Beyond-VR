@@ -847,16 +847,10 @@ void HdView::end() {
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
-            graphics_.submit();
-            graphics_.set_window_framebuffer(hud_fb);
-            graphics_.set_window(hw, hh);
-            graphics_.set_target(0);
+            graphics_.push_external_target(hud_fb, hw, hh);
             graphics_.clear(0x00000000);
             for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
-            graphics_.submit();
-            graphics_.reset_target();
-            graphics_.set_window_framebuffer(prev_fb);
-            graphics_.set_window(prev_w, prev_h);
+            graphics_.pop_external_target(prev_fb, prev_w, prev_h);
             vr.callbacks.end_hud(vr.callbacks.user);
             vr.rendered_hud = true;
         }
@@ -1274,25 +1268,28 @@ void HdView::draw_rooms(float early) {
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
-            const float mid_x = 0.5f * (vr.eyes[0].pos_x + vr.eyes[1].pos_x);
-            const float mid_y = 0.5f * (vr.eyes[0].pos_y + vr.eyes[1].pos_y);
-            const float mid_z = 0.5f * (vr.eyes[0].pos_z + vr.eyes[1].pos_z);
+            const double ipd_m = std::hypot(
+                static_cast<double>(vr.eyes[1].pos_x - vr.eyes[0].pos_x),
+                static_cast<double>(vr.eyes[1].pos_z - vr.eyes[0].pos_z));
+            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 16.0 : 24.0;
+            const double half_ipd = 0.5 * (ipd_m > 0.02 ? ipd_m : 0.063) * world_scale;
             const TiltedCamera::Follow base_follow = follower_.eye();
             const double deg_to_rad = std::acos(-1.0) / 180.0;
+            const double rad_to_deg = 180.0 / std::acos(-1.0);
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
                 const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
                 if (!eye_fb || ew <= 0 || eh <= 0) continue;
                 const VrEyePose& ep = vr.eyes[eye];
-                const double dx_m = static_cast<double>(ep.pos_x - mid_x) * static_cast<double>(vr.units_per_meter);
-                const double dy_m = static_cast<double>(ep.pos_y - mid_y) * static_cast<double>(vr.units_per_meter);
-                const double dz_m = static_cast<double>(ep.pos_z - mid_z) * static_cast<double>(vr.units_per_meter);
                 const double yaw_rad = static_cast<double>(ep.yaw_deg) * deg_to_rad;
+                const double side = (eye == 0) ? -1.0 : 1.0;
                 TiltedCamera::Follow ef = base_follow;
                 ef.aspect = static_cast<double>(ew) / static_cast<double>(eh);
-                ef.x += dx_m * std::cos(yaw_rad) - dz_m * std::sin(yaw_rad);
-                ef.y += dx_m * std::sin(yaw_rad) + dz_m * std::cos(yaw_rad);
-                ef.z += dy_m;
+                const double vfov = static_cast<double>(ep.fov.angle_up - ep.fov.angle_down) * rad_to_deg;
+                if (vfov > 40.0 && vfov < 130.0) ef.view = vfov;
+                // Parallel binocular offset along camera right vector (+cos(yaw), +sin(yaw)).
+                ef.x += side * half_ipd * std::cos(yaw_rad);
+                ef.y += side * half_ipd * std::sin(yaw_rad);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);
                 eye_cam.lean(follower_.leaning());
@@ -1305,19 +1302,14 @@ void HdView::draw_rooms(float early) {
                 xr_eye.roll_deg = static_cast<double>(ep.roll_deg);
                 eye_cam.set_xr_eye(xr_eye);
                 scene_.camera = eye_cam;
-                graphics_.submit();
-                graphics_.set_window_framebuffer(eye_fb);
-                graphics_.set_window(ew, eh);
-                graphics_.set_target(0);
+                const int rendered_scene = scene_.draw(contents);
+                graphics_.push_external_target(eye_fb, ew, eh);
                 graphics_.clear(kBlack);
                 const Rectangle eye_rect{0.0f, 0.0f, static_cast<float>(ew), static_cast<float>(eh)};
-                finish(scene_.draw(contents), scene_.camera, lighting_, stage, eye_rect, early, static_cast<float>(1 - dark));
-                graphics_.submit();
-                graphics_.reset_target();
+                finish(rendered_scene, scene_.camera, lighting_, stage, eye_rect, early, static_cast<float>(1 - dark));
+                graphics_.pop_external_target(prev_fb, prev_w, prev_h);
                 vr.callbacks.end_eye(vr.callbacks.user, eye);
             }
-            graphics_.set_window_framebuffer(prev_fb);
-            graphics_.set_window(prev_w, prev_h);
             vr.rendered_world = true;
             if (!fp_saved.empty()) stands_.swap(fp_saved);
         } else {
@@ -1406,13 +1398,16 @@ void HdView::look_from_behind() {
         wish.turn = static_cast<double>(vr.eyes[0].yaw_deg);
         wish.down = std::clamp(static_cast<double>(vr.eyes[0].pitch_deg), -65.0, 75.0);
         wish.shoulder = 0;  // Centered directly behind Link
+        const double rad_to_deg = 180.0 / std::acos(-1.0);
+        const double vr_vfov = static_cast<double>(vr.eyes[0].fov.angle_up - vr.eyes[0].fov.angle_down) * rad_to_deg;
+        if (vr_vfov > 40.0 && vr_vfov < 130.0) wish.view = vr_vfov;
         if (vr.mode == VrCameraMode::kFirstPerson) {
             wish.away = 0.01;
-            wish.high = 22.0;
+            wish.high = 16.0;
             wish.through = true;
         } else {
-            wish.away = 65.0;
-            wish.high = 24.0;
+            wish.away = 48.0;
+            wish.high = 20.0;
         }
     }
     const double other_x = global(third_x_, 0), other_y = global(third_y_, 0);

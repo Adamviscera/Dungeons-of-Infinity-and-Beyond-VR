@@ -96,6 +96,9 @@ public:
     uint32_t window_framebuffer() const { return window_framebuffer_; }
     int window_width() const { return window_width_; }
     int window_height() const { return window_height_; }
+    // Temporarily redirect rendering to an external OpenGL framebuffer (e.g. OpenXR swapchain FBO).
+    void push_external_target(uint32_t framebuffer, int width, int height);
+    void pop_external_target(uint32_t prev_framebuffer, int prev_width, int prev_height);
     void submit();                           // sends everything. By itself where it must be
     void end_picture();                      // the same once a picture is complete. Then nothing is left of its recordings either
 

@@ -374,8 +374,8 @@ Matrix TiltedCamera::projection() const {
             const double cr = std::cos(r), sr = std::sin(r);
             // Apply head roll around optical Z before asymmetric stereo frustum projection.
             return matrix_of({
-                cr * sx, -sr * sy, 0, 0,
-                sr * sx,  cr * sy, 0, 0,
+                 cr * sx,  sr * sy, 0, 0,
+                -sr * sx,  cr * sy, 0, 0,
                 ox, oy, far, 1,
                 0, 0, from, 0,
             });
@@ -505,6 +505,10 @@ bool TiltedCamera::same_projection(const TiltedCamera& b) const {
            turned_cosine_ == b.turned_cosine_ && turned_sine_ == b.turned_sine_ &&
            shift_ == b.shift_ && across_ == b.across_ && down_ == b.down_ && off_x_ == b.off_x_ && off_y_ == b.off_y_ &&
            near_ == b.near_ && near_x_ == b.near_x_ && near_y_ == b.near_y_ &&
+           xr_eye_.active == b.xr_eye_.active &&
+           (!xr_eye_.active || (xr_eye_.tan_left == b.xr_eye_.tan_left && xr_eye_.tan_right == b.xr_eye_.tan_right &&
+                                xr_eye_.tan_up == b.xr_eye_.tan_up && xr_eye_.tan_down == b.xr_eye_.tan_down &&
+                                xr_eye_.roll_deg == b.xr_eye_.roll_deg)) &&
            (!is_around() || same_leaning());
 }
 

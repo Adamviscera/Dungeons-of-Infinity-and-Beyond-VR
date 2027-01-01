@@ -216,6 +216,9 @@ struct QuestXR::Impl {
     bool prev_lstick_click = false;
     float last_raw_yaw_deg = 0.0f;
 
+    bool has_world_frame = false;
+    XrView last_world_views[2] = {};
+
     // Fallback 2D blit program for menus/title screen
     GLuint blit_prog = 0;
     GLuint blit_vbo = 0;
@@ -748,12 +751,20 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     XrCompositionLayerProjection proj_layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION, nullptr, 0,
                                             impl_->local_space, 2, proj_views};
 
-    if (vr.should_render && vr.rendered_world) {
+    const bool submit_world = vr.should_render && (vr.rendered_world || (impl_->has_world_frame && fallback_texture == 0));
+    if (vr.rendered_world) {
+        impl_->has_world_frame = true;
+        impl_->last_world_views[0] = impl_->views[0];
+        impl_->last_world_views[1] = impl_->views[1];
+    } else if (fallback_texture != 0) {
+        impl_->has_world_frame = false;
+    }
+    if (submit_world) {
         for (int eye = 0; eye < 2; ++eye) {
             impl_->release_swapchain(impl_->eye_swapchains[eye]);
             proj_views[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
-            proj_views[eye].pose = impl_->views[eye].pose;
-            proj_views[eye].fov = impl_->views[eye].fov;
+            proj_views[eye].pose = impl_->last_world_views[eye].pose;
+            proj_views[eye].fov = impl_->last_world_views[eye].fov;
             proj_views[eye].subImage.swapchain = impl_->eye_swapchains[eye].handle;
             proj_views[eye].subImage.imageRect = {{0, 0},
                                                   {impl_->eye_swapchains[eye].width, impl_->eye_swapchains[eye].height}};
