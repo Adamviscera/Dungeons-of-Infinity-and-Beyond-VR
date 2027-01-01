@@ -24,6 +24,7 @@ public:
         double holds = 0;               // so far before him is the one he holds on to. 0: he holds on to nobody
         double talks = 0;               // and so far who talks with him
         bool through = false;           // walls do not matter
+        bool centered = false;          // disable over-the-shoulder offset and stay centered behind Link
         int shoulder = -1;              // global.NovaShoulder: 0 (or undefined) left default, 1 right
     };
     // Before a picture: he is there, on a floor of that height. `jumped`: nothing eases over.

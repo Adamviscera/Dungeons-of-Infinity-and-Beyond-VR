@@ -149,7 +149,7 @@ void Screen::clear() {
     gl_.BindFramebuffer(gl::kFramebuffer, bound_);
     gl_.Disable(gl::kScissorTest);
     gl_.ColorMask(1, 1, 1, 1);
-    gl_.ClearColor(0, 0, 0, 1);
+    gl_.ClearColor(0, 0, 0, VrState::get().active ? 0 : 1);
     gl_.Clear(gl::kColourBuffer);
 }
 

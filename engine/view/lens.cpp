@@ -1,4 +1,5 @@
 #include "view/lens.h"
+#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -87,10 +88,13 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     const bool is_staged = !from.stage.is_plain(), is_around = from.depths && shaders_.has(ShaderSet::kAroundLens);
     const bool is_far = !is_staged && !is_around && from.camera.is_low() && shaders_.has(ShaderSet::kFarLens);
     // Behind the player the lighter qualities show everything sharp. Then only what shines is gathered, at once on a canvas that is small enough for its glow.
+    const bool vr_no_dof = VrState::get().active && from.blur <= 0 && !is_staged;
     const bool is_sharp = from.depths && from.blur <= 0 && !is_around && !is_staged && shaders_.has(ShaderSet::kReduced);
-    int source = is_sharp ? gather(from.scene, shining_, ShaderSet::kReduced, 0, nullptr, kWideAcross) : reduce(from, is_far);
-    soft_ = is_sharp ? shining_ : canvases_[kSoft];
-    for (int i = is_sharp ? kWideAcross : 0; i <= kWide; i++) {
+    int source = is_sharp ? gather(from.scene, shining_, ShaderSet::kReduced, 0, nullptr, kWideAcross)
+               : vr_no_dof ? from.scene
+               : reduce(from, is_far);
+    soft_ = is_sharp ? shining_ : vr_no_dof ? from.scene : canvases_[kSoft];
+    for (int i = (is_sharp || vr_no_dof) ? kWideAcross : 0; i <= kWide; i++) {
         int shader = ShaderSet::kSoftAcross + i;
         if (i == kSoftAcross && source != from.scene) shader = ShaderSet::kSoftDown;
         else if (i == kSoftAcross && is_far) shader = ShaderSet::kFarSoftAcross;

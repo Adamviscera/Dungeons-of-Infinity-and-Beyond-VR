@@ -27,9 +27,10 @@ This repository is an **unofficial community VR fork** of [The-Legend-of-Zelda-D
 
 Modified and added files for Meta Quest 3 OpenXR VR support (2026):
 - Added `engine/core/vr_state.h`, `engine/core/vr_state.cpp`
-- Added `engine/system/quest_xr.h`, `engine/system/quest_xr.cpp`
+- Added `engine/system/quest_xr.h`, `engine/system/quest_xr.cpp`, `engine/system/quest_vr_assets.h`, `engine/system/quest_vr_assets.cpp`, `engine/system/quest_vr_menu.h`, `engine/system/quest_vr_menu.cpp`
 - Modified `engine/draw/graphics.h`, `engine/draw/graphics.cpp`
-- Modified `engine/view/camera.h`, `engine/view/camera.cpp`, `engine/view/hd_view.cpp`
+- Modified `engine/view/camera.h`, `engine/view/camera.cpp`, `engine/view/follower.h`, `engine/view/follower.cpp`, `engine/view/hd_view.h`, `engine/view/hd_view.cpp`, `engine/view/scene.h`, `engine/view/scene.cpp`, `engine/view/lens.cpp`, `engine/view/vista.cpp`
 - Modified `engine/system/controllers.h`, `engine/system/controllers.cpp`, `engine/system/input.cpp`
 - Modified `engine/app/screen.cpp`, `engine/CMakeLists.txt`
 - Added `platforms/quest/AndroidManifest.xml`, `platforms/quest/make.sh`, `.github/workflows/quest-vr.yml`
+- Modified `game/pictures/sNovaLogo.png`, `game/scripts/NovaLogo.gml` (VR title branding rendered through upstream logo shader)

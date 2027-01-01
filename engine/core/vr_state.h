@@ -77,13 +77,17 @@ struct VrMenuPointer {
 };
 
 struct VrComfortSettings {
-    float snap_turn_deg = 30.0f;   // 30 or 45 degrees when smooth_turn == false
-    bool smooth_turn = false;      // Smooth yaw turning on right stick
-    bool motion_controls = true;   // 6DoF physical sword/bow/bomb/shield/item gestures
-    bool comfort_vignette = false; // Peripheral darkening during smooth locomotion
+    float snap_turn_deg = 30.0f;    // 30 or 45 degrees when smooth_turn == false
+    bool smooth_turn = false;       // Smooth yaw turning on right stick
+    bool motion_controls = true;    // 6DoF physical sword/bow/bomb/shield/item gestures
+    bool comfort_vignette = false;  // Peripheral darkening during smooth locomotion
     bool hand_directed_move = false;  // Move relative to left hand yaw instead of headset yaw
-    bool quick_menu_open = false;  // In-VR quick comfort overlay toggle (click both sticks)
-    int quick_menu_cursor = 0;     // Selected row in quick menu (0..5)
+    int camera_distance = 1;        // 3rd-person distance preset: 0 = Close (58), 1 = Standard (74), 2 = Wide (92)
+    int haptics_level = 2;          // Touch Plus haptics strength: 0 = Off, 1 = Medium (60%), 2 = Full (100%)
+    int refresh_rate_hz = 90;       // Target Quest display refresh rate: 72 or 90 Hz
+    bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
+    int quick_menu_cursor = 0;      // Selected row in VR Settings menu (0..8)
+    bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu
 };
 
 struct VrCallbacks {
@@ -103,7 +107,9 @@ struct VrState {
     bool frame_open = false;        // Currently inside xrBeginFrame..xrEndFrame
     bool should_render = false;     // xrWaitFrame returned shouldRender == XR_TRUE
     bool rendered_world = false;    // Set true by HdView when stereo 3D eyes were rendered this frame
-    bool rendered_hud = false;      // Set true when HUD quad layer was drawn this frame
+    bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
+    bool in_title_menu = false;      // True when 3D Vista title screen is active
+    bool in_game_menu = false;       // True when pause/inventory/map/dialogue/chess menu is open
 
     VrCameraMode mode = VrCameraMode::kBehindLink;
     VrEquippedItem equipped_item = VrEquippedItem::kDefault;

@@ -164,7 +164,7 @@ Follower::ShoulderSpace Follower::shoulder_space_outside(const EyeRooms& rooms, 
 // Where something is in the way it comes nearer, and goes higher as far as that helps.
 void Follower::follow_outside(const EyeRooms& rooms, const Wish& wish, bool jumped, int passed) {
     const bool puzzle_overview = wish.holds <= 0 && wish.down >= 48.0 && wish.away >= 115.0;
-    if (!wish.through && !puzzle_overview) {
+    if (!wish.through && !puzzle_overview && !wish.centered) {
         const ShoulderPose sh = shoulder_pose(wish, jumped, passed);
         const int sh_sign = sh.right >= 0 ? 1 : -1;
         const bool flipped = !jumped && last_sh_sign_ != 0 && sh_sign != last_sh_sign_;
@@ -246,7 +246,8 @@ void Follower::follow_outside(const EyeRooms& rooms, const Wish& wish, bool jump
     more_.go(more, more > more_.at ? 0.26 : 0.11, passed, jumped);
     const double there = sight(rooms, x_, y_, wish, wish.down + more_.at).way, tight = std::clamp((kNearest - 4 - there) / 8, 0.0, 1.0);
     in_wall_ += (tight - in_wall_) * (jumped ? 1 : eased(0.22, passed));
-    free = std::max(there, kNearest);
+    const double min_away = wish.through ? wish.away : kNearest;
+    free = std::max(there, min_away);
     // It comes nearer at once and goes back softly.
     if (free < way_.at) way_.go(way_.at + (free - way_.at) * eased(0.5, passed), 1, passed, true);
     else way_.go(free, 0.12, passed, jumped);
@@ -254,7 +255,7 @@ void Follower::follow_outside(const EyeRooms& rooms, const Wish& wish, bool jump
     aside_.go(wish.through ? 0 : off_houses(rooms, wish), 0.14, passed, jumped);
     eye_.turn = wish.turn;
     eye_.down = wish.down + more_.at;
-    eye_.away = std::max(way_.at, kNearest);
+    eye_.away = std::max(way_.at, min_away);
     eye_.x = x_ + std::cos(wish.turn * kDegree) * aside_.at;
     eye_.y = y_ + std::sin(wish.turn * kDegree) * aside_.at;
     for (int side = 0; side < Leaning::kSides; side++) lean_low_[side].go(0, 1, passed, true);
@@ -608,7 +609,7 @@ void Follower::follow_inside(const EyeRooms& rooms, int here, double his_x, doub
     const double wide = smooth(24, 34, wish.down);
     // Close over-the-shoulder framing stays active through manual vertical tilt and Z-lock, yielding only to explicit puzzle overviews.
     const bool puzzle_overview = wish.holds <= 0 && wish.down >= 48.0 && wish.away >= 115.0;
-    const bool is_shoulder = !puzzle_overview;
+    const bool is_shoulder = !puzzle_overview && !wish.centered;
     ShoulderPose sh{};
     if (is_shoulder) sh = shoulder_pose(wish, jumped, passed);
     else {

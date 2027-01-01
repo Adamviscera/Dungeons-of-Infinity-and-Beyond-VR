@@ -313,20 +313,21 @@ int Scene::draw_rooms(const Contents& contents) {
     };
     const Frame frame = make_frame(contents.stands);
     doors_.look_back(contents.early);
-    if (contents.again) passed_ = 0, figures_.follow(contents.stands);
-    else lay(frame, contents);
-    hung_things_.begin({atlas.x, atlas.y, atlas.x + static_cast<float>(atlas.part.width), atlas.y + static_cast<float>(atlas.part.height)}, contents.early);
-    const RoomModel* const his = contents.heroes.empty() ? nullptr : rooms_.room_at(contents.heroes.first().x, contents.heroes.first().y);
-    constexpr double kDry = 0.76, kSnowy = 1.1;  // sand and dust fall back into the print of a foot, and snow breaks around it
-    shadows_.draw(frame, structure_, prints_, contents.lighting.rain() ? 1 : his && his->snows ? kSnowy : kDry, camera.is_around() ? &thinning_ : nullptr);
-    glows_.begin(is_full(quality_) ? &shadows_ : nullptr);
-    if (light_map_.canvas()) light_map_.draw(frame, shadows_, water);
-    // In the light quality puddles only show the far castle, and none of them while one sees the real one.
-    if (mirror_.canvas() && (is_full(quality_) ? has_mirrors(contents.lighting) : contents.stage.castle > 0 && camera.low() < 0.5) && mirror_.finds_water(frame)) mirror_.draw(frame, camera.is_around() ? &thinning_ : nullptr);
-    else mirror_.leave();
-
     const std::vector<Particle>& particles = contents.flying ? *contents.flying : contents.effects.particles();
-    if (is_full(quality_)) water.follow(particles);
+    if (!contents.reuse_world_passes) {
+        if (contents.again) passed_ = 0, figures_.follow(contents.stands);
+        else lay(frame, contents);
+        hung_things_.begin({atlas.x, atlas.y, atlas.x + static_cast<float>(atlas.part.width), atlas.y + static_cast<float>(atlas.part.height)}, contents.early);
+        const RoomModel* const his = contents.heroes.empty() ? nullptr : rooms_.room_at(contents.heroes.first().x, contents.heroes.first().y);
+        constexpr double kDry = 0.76, kSnowy = 1.1;  // sand and dust fall back into the print of a foot, and snow breaks around it
+        shadows_.draw(frame, structure_, prints_, contents.lighting.rain() ? 1 : his && his->snows ? kSnowy : kDry, camera.is_around() ? &thinning_ : nullptr);
+        glows_.begin(is_full(quality_) ? &shadows_ : nullptr);
+        if (light_map_.canvas()) light_map_.draw(frame, shadows_, water);
+        // In the light quality puddles only show the far castle, and none of them while one sees the real one.
+        if (mirror_.canvas() && (is_full(quality_) ? has_mirrors(contents.lighting) : contents.stage.castle > 0 && camera.low() < 0.5) && mirror_.finds_water(frame)) mirror_.draw(frame, camera.is_around() ? &thinning_ : nullptr);
+        else mirror_.leave();
+        if (is_full(quality_)) water.follow(particles);
+    }
     if (contents.grove) contents.grove->begin(frame, contents.air);
     graphics_.set_target(canvas_);
     has_cut_ = std::exchange(is_cut_, camera.is_around());

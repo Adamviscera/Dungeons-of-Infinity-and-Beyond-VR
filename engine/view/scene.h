@@ -172,7 +172,8 @@ public:
         Guest behind = {};           // what lies behind all rooms, over the whole view, which has the size of the camera's picture
         Guest on_lower = {};         // and what is seen on the lower floor, below everything that stands there
         bool same_flat = false;      // the flat pictures are those of the picture before, with nothing new on them
-        bool again = false;          // another picture of the same step (between.h). Whatever belongs to a step and not to a picture is there
+        bool again = false;          // another picture of the same step
+        bool reuse_world_passes = false;  // VR right eye: reuse left eye's shadows, lightmap, mirrors & water (between.h). Whatever belongs to a step and not to a picture is there
         float early = 0;             // So many steps lies the picture before `time`, less than 1. The rest has been moved back by as much
         int rows = 0;                // the pictures of plants are painted for a canvas with so many. 0: for this one
         const Rain* rain = nullptr;  // and what flies through the air, instead of that of the effects

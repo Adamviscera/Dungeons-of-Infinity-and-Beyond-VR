@@ -52,7 +52,7 @@ HdView::HdView(World& world, Drawing& drawing, Picture& picture, HdView* first)
       third_view_(world.memory.names.number("NovaThirdView")), third_flight_(world.memory.names.number("NovaThirdFlight")),
       third_x_(world.memory.names.number("NovaThirdAtX")), third_y_(world.memory.names.number("NovaThirdAtY")),
       third_through_(world.memory.names.number("NovaThirdThrough")), third_door_(world.memory.names.number("NovaThirdDoor")),
-      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), pond_(find_object(world.game, "oGemPondWater")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
+      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
     game_view_.aim(1);
     scene_.camera = game_view_;
     watch_.on = true;
@@ -77,6 +77,31 @@ HdView::~HdView() {
 
 double HdView::global(Name name, double otherwise) const { return read_number(world_.scripts.globals().find(name), otherwise); }
 
+bool HdView::is_game_menu_open() const {
+    if (world_.first(menu_game_) || world_.first(inventory_) || world_.first(map_obj_) ||
+        world_.first(dialogue_box_) || world_.first(chess_board_)) return true;
+    if (global(paused_, 0) > 0.5) {
+        Instance* const cam = world_.first(things_.camera());
+        const bool in_transition = cam && read_number(cam->find(passes_), 0) != 0;
+        if (!in_transition) return true;
+    }
+    return false;
+}
+
+void HdView::sync_vr_globals() {
+    const VrState& vr = VrState::get();
+    if (!vr.active) return;
+    Struct& globals = world_.scripts.globals();
+    globals.set(wanted_eye_, Value(1.0));   // global.NovaCamera = 1 (Behind Link)
+    globals.set(third_, Value(1.0));        // global.NovaThird = true so GML rotates movement & facing
+    globals.set(third_flight_, Value(1.0)); // keep camera turn at full strength
+    const double move_yaw = (vr.mode == VrCameraMode::kFirstPerson)
+                                ? static_cast<double>(vr.eyes[0].yaw_deg)
+                                : static_cast<double>(vr.snap_yaw_deg);
+    const double norm_yaw = std::fmod(std::fmod(move_yaw, 360.0) + 360.0, 360.0);
+    globals.set(third_turn_, Value(norm_yaw));
+}
+
 // Nothing changes in front of somebody who can act: neither the quality nor the number of pixels, whatever has been found out about the computer. That waits
 // until the rooms are in the dark, and comes then if its shaders are there. What the player chooses comes at once, and as long as those are missing the
 // game stands still (Play::holds). In another window only the pixels change.
@@ -88,9 +113,10 @@ HdView::Step HdView::next_step(const Size& shown) {
     sight_ = std::exchange(covered_, Workshop::Sight::kRooms);
     choice.be_careful(shaders_.are_slow());
     choice.begin(window, own);
+    const bool vr_native = VrState::get().active;
     if (is_expecting_) {
         own_ = own;
-        return {quality_, choice.scale(quality_)};  // as the title has made it
+        return {quality_, vr_native && is_full(quality_) ? window : choice.scale(quality_)};  // as the title has made it
     }
     const Quality best = choice.best();
     const Quality asked = is_chosen ? best : quality_;
@@ -100,8 +126,8 @@ HdView::Step HdView::next_step(const Size& shown) {
     else shaders_.ask_for(asked);
     const bool is_there = can_draw(best);
     if (is_there) own_ = own;
-    if (!on_ || (is_there && (is_chosen || is_black()))) return {best, choice.scale()};
-    return {quality_, is_turned || is_black() ? choice.scale(quality_) : scale_};
+    if (!on_ || (is_there && (is_chosen || is_black()))) return {best, vr_native && is_full(best) ? window : choice.scale()};
+    return {quality_, is_turned || is_black() ? (vr_native && is_full(quality_) ? window : choice.scale(quality_)) : scale_};
 }
 
 // What the eye behind the player needs besides is there before it flies, from the moment on in which somebody chooses it in the options.
@@ -263,7 +289,7 @@ void HdView::open(Quality quality) {
 void HdView::open_lens() {
     // Behind him glow and halos are larger, so in the lighter qualities they are as soft on fewer pixels.
     const TiltedCamera& camera = scene_.camera;
-    if (from_behind_) lens_.open(static_cast<int>(std::lround(Scene::kHeight * aspect_)), Scene::kHeight, is_full(quality_) ? 2 : 3);
+    if (from_behind_) lens_.open(static_cast<int>(std::lround(Scene::kHeight * aspect_)), Scene::kHeight, VrState::get().active ? 4 : (is_full(quality_) ? 2 : 3));
     else lens_.open(static_cast<int>(std::lround(camera.width())), static_cast<int>(std::lround(camera.height())));
 }
 
@@ -434,6 +460,7 @@ void HdView::begin_picture() {
         if (ready() && global(wanted_, 0) > 0.5) ask_around(choice.best());  // The title waits for those, too, and no flight from there has to.
         return;
     }
+    sync_vr_globals();
     const Size whole = shown_size();
     const Step step = next_step(whole);
     const bool from_behind = (VrState::get().active || global(third_, 0) > 0.5) && follows() && world_.first(things_.link()) && (from_behind_ || !on_ || can_draw(quality_));
@@ -833,7 +860,7 @@ void HdView::end() {
         draw_picture();
     } else if (staging_.stage().is_black() || is_hidden_) {
         draw_picture();  // it takes no time, and would say nothing about the others
-    } else if (!driver_busy_ && choice.wants_time() && !staging_.linger.goes_on() && ++untimed_ >= kEvery) {
+    } else if (!VrState::get().active && !driver_busy_ && choice.wants_time() && !staging_.linger.goes_on() && ++untimed_ >= kEvery) {
         untimed_ = 0;
         is_timed_behind_ = from_behind_;
         const Rectangle game = window_.game_part();
@@ -846,7 +873,9 @@ void HdView::end() {
         rest_ = graphics_.keep_rest();
     }
     VrState& vr = VrState::get();
-    if (vr.active && vr.should_render && vr.callbacks.begin_hud && vr.rendered_world) {
+    const bool menu_open = vr.active && is_game_menu_open();
+    if (vr.active) vr.in_game_menu = menu_open;
+    if (vr.active && vr.should_render && vr.callbacks.begin_hud && vr.rendered_world && !menu_open) {
         int hw = 0, hh = 0;
         const uint32_t hud_fb = vr.callbacks.begin_hud(vr.callbacks.user, &hw, &hh);
         if (hud_fb && hw > 0 && hh > 0) {
@@ -1277,26 +1306,37 @@ void HdView::draw_rooms(float early) {
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
-            // Full 6DoF world scale: 16 game units/m in First-Person (~1:1 Link eye height) and 20 units/m in 3rd-Person.
-            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 16.0 : 20.0;
+            // Full 6DoF world scale: 16 game units/m in First-Person (~1:1 Link eye height) and 26 units/m in 3rd-Person.
+            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 16.0 : 26.0;
             const TiltedCamera::Follow base_follow = follower_.eye();
-            const double rad_to_deg = 180.0 / std::acos(-1.0);
+            const double pi = std::acos(-1.0);
+            const double rad_to_deg = 180.0 / pi;
+            const double deg_to_rad = pi / 180.0;
+            // Resolve the wall-safe 3D camera rig anchor from base_follow so HMD rotation pivots strictly around
+            // the player's own eyes (zero orbiting boom-arm swing, and tilting up/down can never dip under the floor).
+            const double rig_turn = base_follow.turn * deg_to_rad;
+            const double rig_down = base_follow.down * deg_to_rad;
+            const double rig_back = base_follow.away * std::cos(rig_down);
+            const double rig_x = base_follow.x - rig_back * std::sin(rig_turn);
+            const double rig_y = base_follow.y + rig_back * std::cos(rig_turn);
+            const double rig_z = std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
                 const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
                 if (!eye_fb || ew <= 0 || eh <= 0) continue;
                 const VrEyePose& ep = vr.eyes[eye];
                 TiltedCamera::Follow ef = base_follow;
-                // Zero-latency direct OpenXR head orientation (bypasses follower smoothing lag).
+                // Zero-latency in-place OpenXR head rotation around the player's own eye position.
+                ef.away = 0.01;
                 ef.turn = static_cast<double>(ep.yaw_deg);
-                ef.down = std::clamp(static_cast<double>(ep.pitch_deg), -80.0, 80.0);
+                ef.down = std::clamp(static_cast<double>(ep.pitch_deg), -72.0, 72.0);
                 ef.aspect = static_cast<double>(ew) / static_cast<double>(eh);
                 const double vfov = static_cast<double>(ep.fov.angle_up - ep.fov.angle_down) * rad_to_deg;
                 if (vfov > 40.0 && vfov < 130.0) ef.view = vfov;
                 // Full 6DoF physical head translation (leaning, peeking, crouching, stepping) + exact 3D stereo IPD.
-                ef.x += static_cast<double>(ep.world_offset_x) * world_scale;
-                ef.y += static_cast<double>(ep.world_offset_y) * world_scale;
-                ef.z = std::max(ef.z + static_cast<double>(ep.world_offset_z) * world_scale, scene_.around_z + 2.0);
+                ef.x = rig_x + static_cast<double>(ep.world_offset_x) * world_scale;
+                ef.y = rig_y + static_cast<double>(ep.world_offset_y) * world_scale;
+                ef.z = std::max(rig_z + static_cast<double>(ep.world_offset_z) * world_scale, scene_.around_z + 6.0);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);
                 eye_cam.lean(follower_.leaning());
@@ -1309,6 +1349,7 @@ void HdView::draw_rooms(float early) {
                 xr_eye.roll_deg = static_cast<double>(ep.roll_deg);
                 eye_cam.set_xr_eye(xr_eye);
                 scene_.camera = eye_cam;
+                contents.reuse_world_passes = (eye == 1);
                 const int rendered_scene = scene_.draw(contents);
                 graphics_.push_external_target(eye_fb, ew, eh);
                 graphics_.clear(kBlack);
@@ -1317,7 +1358,9 @@ void HdView::draw_rooms(float early) {
                 graphics_.pop_external_target(prev_fb, prev_w, prev_h);
                 vr.callbacks.end_eye(vr.callbacks.user, eye);
             }
+            contents.reuse_world_passes = false;
             vr.rendered_world = true;
+            vr.in_title_menu = false;
             if (!fp_saved.empty()) stands_.swap(fp_saved);
         } else {
             finish(scene_.draw(contents), camera, lighting_, stage, own, early, static_cast<float>(1 - dark));
@@ -1369,7 +1412,7 @@ double HdView::draw_timed() {
 // So most of what it is not going to see can be left out.
 void HdView::look_ahead(const Instance& link, const TiltedCamera& before) {
     constexpr float kMore = 56, kAbove = 112;  // What stands or hangs somewhere has its picture north of its foot, as high as it is.
-    if (jumped_ || !before.is_around() || flown_ < 1 || global(third_flight_, 1) < 1 || global(third_through_, 0) > 0.5 || global(third_x_, 0) > 0) return;
+    if (VrState::get().active || jumped_ || !before.is_around() || flown_ < 1 || global(third_flight_, 1) < 1 || global(third_through_, 0) > 0.5 || global(third_x_, 0) > 0) return;
     TiltedCamera::Follow eye = follower_.eye();
     eye.turn = global(third_turn_, eye.turn);
     eye.x += link.x - stood_x_;
@@ -1401,20 +1444,26 @@ void HdView::look_from_behind() {
     // A scene can let it go around something else, straight through walls.
     wish.through = global(third_through_, 0) > 0.5;
     if (VrState::get().active) {
+        sync_vr_globals();
         const VrState& vr = VrState::get();
-        wish.turn = static_cast<double>(vr.eyes[0].yaw_deg);
-        wish.down = std::clamp(static_cast<double>(vr.eyes[0].pitch_deg), -80.0, 80.0);
-        wish.shoulder = -1;  // Disable over-the-shoulder offset so Link stays dead-center between both eyes
+        // Rig orbits Link only via Right-Stick snap/smooth yaw; live HMD rotation pivots in place in draw_rooms().
+        wish.turn = static_cast<double>(vr.snap_yaw_deg);
+        wish.centered = true;  // Stay centered behind Link (bypass Follower's over-the-shoulder offset)
         const double rad_to_deg = 180.0 / std::acos(-1.0);
         const double vr_vfov = static_cast<double>(vr.eyes[0].fov.angle_up - vr.eyes[0].fov.angle_down) * rad_to_deg;
         if (vr_vfov > 40.0 && vr_vfov < 130.0) wish.view = vr_vfov;
         if (vr.mode == VrCameraMode::kFirstPerson) {
+            wish.down = 0.0;
             wish.away = 0.01;
             wish.high = 16.0;
             wish.through = true;
         } else {
-            wish.away = 48.0;
-            wish.high = 20.0;
+            constexpr double kAwayPresets[3] = {58.0, 74.0, 92.0};
+            constexpr double kHighPresets[3] = {15.0, 18.0, 21.0};
+            const int dist_idx = std::clamp(vr.comfort.camera_distance, 0, 2);
+            wish.down = 14.0;
+            wish.away = kAwayPresets[dist_idx];
+            wish.high = kHighPresets[dist_idx];
         }
     }
     const double other_x = global(third_x_, 0), other_y = global(third_y_, 0);
