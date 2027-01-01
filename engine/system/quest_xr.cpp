@@ -768,9 +768,9 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1760);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1760);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1760, h > 0 ? h : 1760, true)) {
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1536);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1536);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1536, h > 0 ? h : 1536, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -965,6 +965,7 @@ void QuestXR::begin_frame() {
     vr.frame_open = true;
     vr.should_render = (impl_->frame_state.shouldRender == XR_TRUE);
     impl_->frame_counter++;
+    impl_->last_pump_time = std::chrono::steady_clock::now();
 
     if (vr.should_render) {
         XrViewLocateInfo vli{XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
@@ -1614,6 +1615,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                        layer_count ? layers : nullptr};
     xrEndFrame(impl_->session, &fei);
     vr.frame_open = false;
+    impl_->last_pump_time = std::chrono::steady_clock::now();
 }
 
 void QuestXR::pump_loading_frame() {
@@ -1623,9 +1625,11 @@ void QuestXR::pump_loading_frame() {
         return;
     }
 
+    // Only interrupt with a loading keepalive frame during a genuine >120ms blocking stall,
+    // never during normal title-card, start-menu, or gameplay frame rendering.
     const auto now = std::chrono::steady_clock::now();
     if (impl_->last_pump_time.time_since_epoch().count() != 0 &&
-        std::chrono::duration_cast<std::chrono::milliseconds>(now - impl_->last_pump_time).count() < 18) {
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - impl_->last_pump_time).count() < 120) {
         return;
     }
     impl_->last_pump_time = now;

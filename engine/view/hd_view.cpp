@@ -153,16 +153,15 @@ void HdView::sync_vr_globals() {
 // game stands still (Play::holds). In another window only the pixels change.
 HdView::Step HdView::next_step(const Size& shown) {
     int own = std::clamp(static_cast<int>(global(wanted_quality_, 0)), 0, kQualities);
-    if (VrState::get().active && own == 0) own = 3;  // Default to Quality::kFull for crisp native-sharp Quest 3 VR
+    if (VrState::get().active && own == 0) own = 2;  // Default to Quality::kLight on Quest 3: matches title shaders (no save-load stall) and runs smoothly at 72-90 Hz
     const int window = steps_in(shown);
     const bool is_chosen = !on_ || own != own_, is_turned = window != std::exchange(window_scale_, window);
     sight_ = std::exchange(covered_, Workshop::Sight::kRooms);
     choice.be_careful(shaders_.are_slow());
     choice.begin(window, own);
-    const bool vr_native = VrState::get().active;
     if (is_expecting_) {
         own_ = own;
-        return {quality_, vr_native && is_full(quality_) ? window : choice.scale(quality_)};  // as the title has made it
+        return {quality_, choice.scale(quality_)};  // as the title has made it
     }
     const Quality best = choice.best();
     const Quality asked = is_chosen ? best : quality_;
@@ -172,8 +171,8 @@ HdView::Step HdView::next_step(const Size& shown) {
     else shaders_.ask_for(asked);
     const bool is_there = can_draw(best);
     if (is_there) own_ = own;
-    if (!on_ || (is_there && (is_chosen || is_black()))) return {best, vr_native && is_full(best) ? window : choice.scale()};
-    return {quality_, is_turned || is_black() ? (vr_native && is_full(quality_) ? window : choice.scale(quality_)) : scale_};
+    if (!on_ || (is_there && (is_chosen || is_black()))) return {best, choice.scale()};
+    return {quality_, is_turned || is_black() ? choice.scale(quality_) : scale_};
 }
 
 // What the eye behind the player needs besides is there before it flies, from the moment on in which somebody chooses it in the options.
@@ -540,12 +539,9 @@ void HdView::begin_picture() {
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
     if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 1760;
-        if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
-            const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
-            fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
-            fitting_.scene.height = std::max(1, static_cast<int>(std::lround(fitting_.scene.height * s)));
-        }
+        // Match the 1:1 Quest stereo eye swapchains at a crisp, GPU-safe 1280x1280 per eye.
+        constexpr int kVrSceneSide = 1280;
+        fitting_.scene = {kVrSceneSide, kVrSceneSide};
     }
     AllAround::set(from_behind_);
     shaders_.go_around(from_behind_);
