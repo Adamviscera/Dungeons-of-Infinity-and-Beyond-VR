@@ -13,8 +13,13 @@ struct VrState;
 class QuestVrMenu {
 public:
     static constexpr int kWidth = 960;
-    static constexpr int kHeight = 640;
-    static constexpr int kRowCount = 9;
+#if defined(BEYOND_VR_DEV_CHEATS)
+    static constexpr int kHeight = 780;
+    static constexpr int kRowCount = 14;
+#else
+    static constexpr int kHeight = 648;
+    static constexpr int kRowCount = 11;
+#endif
 
     // Adjusts the setting on `row` (0..kRowCount-1) in direction `dir` (+1 or -1).
     // Returns true if state changed or an action was triggered.

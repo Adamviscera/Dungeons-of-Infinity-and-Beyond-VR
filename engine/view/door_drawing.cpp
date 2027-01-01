@@ -1,4 +1,5 @@
 #include "view/door_drawing.h"
+#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -354,7 +355,7 @@ void DoorDrawing::draw_model(const Frame& frame, const RoomModel& room, const Do
         } else if (part >= kFirstSide) {
             const int looks = part == kFirstSide ? 1 : -1;
             add(0, foot.z, 0, kWallHeight, looks, 0);
-            add(0, kWallHeight, 0, kWallHeight + ClosedWalls::kMore, looks, 0);
+            add(0, kWallHeight, 0, kWallHeight + (VrState::get().active ? 30.0 : ClosedWalls::kMore), looks, 0);
         }
         for (int stone = 0; part == kAround && stone < (gate ? 1 : kStones); stone++) {
             for (const double high : {ceiling, foot.z - kUnder}) {

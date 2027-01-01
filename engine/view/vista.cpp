@@ -46,6 +46,16 @@ TiltedCamera::Sides Vista::around(const View& view, const Size& window) {
 }
 
 bool Vista::open(const Size& window, const Size& rooms, int own) {
+    if (VrState::get().active) {
+        // Drop the heavy 3D startup/title Vista in VR to avoid headset lag and white title jitter.
+        window_ = window;
+        is_open_ = true;
+        is_ready_ = true;
+        waits_ = false;
+        measured_ = true;
+        loaded_ = 1.0;
+        return true;
+    }
 #ifdef __APPLE__
     if (only_sky_) close();
 #endif
@@ -349,7 +359,7 @@ void Vista::look(const View& view) {
 }
 
 void Vista::draw(const View& view) {
-    if (!is_open_) return;
+    if (!is_open_ || VrState::get().active) return;
 #ifdef __APPLE__
     if (only_sky_) return draw_sky(view);
 #endif
@@ -556,6 +566,11 @@ void Vista::draw_behind() {
 }
 
 void Vista::show(const Rectangle& to) {
+    if (VrState::get().active) {
+        VrState::get().in_title_menu = true;
+        graphics_.clear(0x00000000);
+        return;
+    }
     if (!canvas_) return;
 #ifdef __APPLE__
     if (only_sky_) {
@@ -567,64 +582,6 @@ void Vista::show(const Rectangle& to) {
         return;
     }
 #endif
-    VrState& vr = VrState::get();
-    if (vr.active && vr.should_render && vr.callbacks.begin_eye && !vr.rendered_world) {
-        const Graphics::Settings before = graphics_.settings();
-        const uint32_t prev_fb = graphics_.window_framebuffer();
-        const int prev_w = graphics_.window_width();
-        const int prev_h = graphics_.window_height();
-        const View base_view = view_;
-        const TiltedCamera saved_cam = scene_.camera;
-        const int64_t time = static_cast<int64_t>(base_view.time);
-        const Stage& stage = staging_.stage();
-        const Instance* const hero = kept_.first(things_.link());
-        Heroes heroes;
-        if (hero) heroes.add(0, hero->x, hero->y);
-        Scene::Contents contents{stands_, falls_, lighting_, stage, effects_, time, false, heroes};
-        contents.behind = {this, [](void* self) { static_cast<Vista*>(self)->draw_behind(); }};
-        contents.same_flat = true;
-        contents.rows = size_.height;
-        contents.rain = &weather_.rain();
-        contents.flying = &weather_.leaves();
-        contents.grove = &grove_;
-        contents.air = air();
-        constexpr double kLights = KeptFloor::kWallY + 24;
-        const double far_away = quality_ == Quality::kSmallest ? 0.5 : 0;
-        // Scale head translation & stereo IPD into Vista's world coordinates (~45 units/m for scenic parallax).
-        constexpr double kVistaWorldScale = 45.0;
-        for (int eye = 0; eye < 2; ++eye) {
-            int ew = 0, eh = 0;
-            const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
-            if (!eye_fb || ew <= 0 || eh <= 0) continue;
-            const VrEyePose& ep = vr.eyes[eye];
-            View ev = base_view;
-            // Apply 6DoF head translation + stereo IPD + gentle head-look pan/tilt inside the rainy forest castle scene.
-            const double yaw_rad = std::clamp(static_cast<double>(ep.yaw_deg), -55.0, 55.0) * kDegree;
-            const double pitch_deg = std::clamp(static_cast<double>(ep.pitch_deg), -35.0, 35.0);
-            ev.x += static_cast<double>(ep.world_offset_x) * kVistaWorldScale + std::sin(yaw_rad) * 260.0;
-            ev.y += static_cast<double>(ep.world_offset_y) * kVistaWorldScale;
-            ev.z += static_cast<double>(ep.world_offset_z) * kVistaWorldScale;
-            ev.tilt = std::clamp(base_view.tilt - pitch_deg * 0.75, 25.0, 88.0);
-            ev.width = ev.height * (static_cast<double>(ew) / static_cast<double>(eh));
-            look(ev);
-            contents.reuse_world_passes = (eye == 1);
-            const int eye_scene = scene_.draw(contents);
-            const double glow = Valley::seen_past(grove_.crowns(), scene_.camera, KeptFloor::kWallX, KeptFloor::kWallY, 40, far_away);
-            graphics_.push_external_target(eye_fb, ew, eh);
-            graphics_.clear(0xff000000);
-            Lens::Sources from{eye_scene, scene_.camera, lighting_, stage, time, 0.0, air(), static_cast<float>(glow), kLights};
-            lens_.draw(from, {0.0f, 0.0f, static_cast<float>(ew), static_cast<float>(eh)});
-            graphics_.pop_external_target(prev_fb, prev_w, prev_h);
-            vr.callbacks.end_eye(vr.callbacks.user, eye);
-        }
-        scene_.camera = saved_cam;
-        graphics_.set_settings(before);
-        vr.rendered_world = true;
-        vr.in_title_menu = true;
-        // Leave the 2D menu target transparent so only the title logo & menu options float in front of the live 3D Vista.
-        graphics_.clear(0x00000000);
-        return;
-    }
     graphics_.set_bright(graphics_.target(), shaders_.are_bright());
     // It gives way to the game's lens as well. In the first picture of that the hero comes in at the lower edge, so everything is sharp down to there.
     const Lens::Rows game = Lens::within(around(view_, window_), {0.27, 1}, view_.full_view);

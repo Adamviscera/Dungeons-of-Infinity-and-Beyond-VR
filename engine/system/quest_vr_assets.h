@@ -1,5 +1,5 @@
 // Procedural 3D VR meshes, math helpers, and GLES2 shaders for Quest 3 VR
-// (Dungeon Sanctum + gold VR emblem, Link 6DoF arms/hands/items, laser pointer, and comfort vignette).
+// (Link 6DoF arms/hands/items, laser pointer, and comfort vignette).
 #pragma once
 
 #include <cstdint>
@@ -36,7 +36,6 @@ void quat_to_camera_angles(float qx, float qy, float qz, float qw, float& yaw_de
 float wrap_angle_deg(float deg);
 
 // Procedural 3D meshes
-std::vector<VrVertex> build_sanctum_mesh();
 std::vector<VrVertex> build_link_hand_mesh(bool is_right);
 std::vector<VrVertex> build_item_mesh(VrEquippedItem item);
 std::vector<VrVertex> build_laser_mesh();

@@ -58,27 +58,6 @@ void push_tri(std::vector<VrVertex>& out,
     out.push_back({x2, y2, z2, nx, ny, nz, r, g, b});
 }
 
-// Add a carved gold-bevel "VR" emblem matching Beyond's stone-and-gold title aesthetic.
-void push_gold_vr_emblem(std::vector<VrVertex>& v, float cy, float z) {
-    // Dark stone medallion plaque with gold border
-    push_box(v, 0.0f, cy, z - 0.03f, 0.96f, 0.34f, 0.04f, 0.14f, 0.15f, 0.19f);
-    push_box(v, 0.0f, cy + 0.17f, z - 0.01f, 0.98f, 0.025f, 0.05f, 0.88f, 0.72f, 0.20f);
-    push_box(v, 0.0f, cy - 0.17f, z - 0.01f, 0.98f, 0.025f, 0.05f, 0.88f, 0.72f, 0.20f);
-
-    const float gr = 0.96f, gg = 0.80f, gb = 0.22f;
-    // Letter "V" on left half (centered around x = -0.18)
-    push_box(v, -0.25f, cy + 0.02f, z, 0.045f, 0.20f, 0.035f, gr, gg, gb);
-    push_box(v, -0.11f, cy + 0.02f, z, 0.045f, 0.20f, 0.035f, gr, gg, gb);
-    push_box(v, -0.18f, cy - 0.08f, z, 0.11f, 0.05f, 0.035f, gr, gg, gb);
-
-    // Letter "R" on right half (centered around x = +0.16)
-    push_box(v, 0.08f, cy, z, 0.045f, 0.22f, 0.035f, gr, gg, gb);          // stem
-    push_box(v, 0.17f, cy + 0.09f, z, 0.15f, 0.04f, 0.035f, gr, gg, gb);  // top bar
-    push_box(v, 0.17f, cy + 0.00f, z, 0.15f, 0.04f, 0.035f, gr, gg, gb);  // mid bar
-    push_box(v, 0.24f, cy + 0.045f, z, 0.045f, 0.10f, 0.035f, gr, gg, gb); // bowl right
-    push_box(v, 0.22f, cy - 0.06f, z, 0.05f, 0.11f, 0.035f, gr, gg, gb);  // leg
-}
-
 #if defined(BEYOND_QUEST_VR)
 constexpr const char* kBlitVert = R"(
 attribute vec2 a_pos;
@@ -304,66 +283,6 @@ float wrap_angle_deg(float deg) {
     while (deg >= 180.0f) deg -= 360.0f;
     while (deg < -180.0f) deg += 360.0f;
     return deg;
-}
-
-std::vector<VrVertex> build_sanctum_mesh() {
-    std::vector<VrVertex> v;
-    const float floor_y = -1.45f;
-
-    for (int ix = -5; ix < 5; ++ix) {
-        for (int iz = -5; iz < 5; ++iz) {
-            const bool alt = ((ix + iz) & 1) != 0;
-            const float x0 = static_cast<float>(ix) * 0.9f;
-            const float z0 = static_cast<float>(iz) * 0.9f;
-            const float r = alt ? 0.22f : 0.17f, g = alt ? 0.24f : 0.19f, b = alt ? 0.27f : 0.22f;
-            push_quad(v, x0, floor_y, z0 + 0.9f, x0 + 0.9f, floor_y, z0 + 0.9f,
-                      x0 + 0.9f, floor_y, z0, x0, floor_y, z0, 0, 1, 0, r, g, b);
-        }
-    }
-
-    // Royal crimson & gold dungeon carpet leading to the floating screen
-    push_box(v, 0.0f, floor_y + 0.01f, -1.2f, 1.8f, 0.02f, 4.6f, 0.45f, 0.10f, 0.13f);
-    push_box(v, -0.82f, floor_y + 0.015f, -1.2f, 0.08f, 0.02f, 4.6f, 0.78f, 0.62f, 0.18f);
-    push_box(v,  0.82f, floor_y + 0.015f, -1.2f, 0.08f, 0.02f, 4.6f, 0.78f, 0.62f, 0.18f);
-
-    // Surrounding stone dungeon walls
-    const float wy = floor_y + 2.1f;
-    push_box(v,  0.0f, wy, -4.5f, 9.2f, 4.2f, 0.35f, 0.20f, 0.21f, 0.25f);
-    push_box(v,  0.0f, wy,  4.5f, 9.2f, 4.2f, 0.35f, 0.18f, 0.19f, 0.23f);
-    push_box(v, -4.5f, wy,  0.0f, 0.35f, 4.2f, 9.2f, 0.19f, 0.20f, 0.24f);
-    push_box(v,  4.5f, wy,  0.0f, 0.35f, 4.2f, 9.2f, 0.19f, 0.20f, 0.24f);
-    push_box(v,  0.0f, floor_y + 0.18f, -4.3f, 9.0f, 0.36f, 0.22f, 0.26f, 0.27f, 0.30f);
-    push_box(v,  0.0f, floor_y + 4.05f, -4.3f, 9.0f, 0.30f, 0.28f, 0.26f, 0.27f, 0.30f);
-
-    // Eight stone pillars
-    const float px_list[4] = {-3.6f, -1.9f, 1.9f, 3.6f};
-    const float pz_list[2] = {-3.6f, 3.2f};
-    for (float px : px_list) {
-        for (float pz : pz_list) {
-            push_box(v, px, floor_y + 0.22f, pz, 0.68f, 0.44f, 0.68f, 0.27f, 0.28f, 0.31f);
-            push_box(v, px, floor_y + 2.15f, pz, 0.48f, 3.5f, 0.48f, 0.24f, 0.25f, 0.29f);
-            push_box(v, px, floor_y + 3.95f, pz, 0.70f, 0.34f, 0.70f, 0.28f, 0.29f, 0.33f);
-        }
-    }
-
-    // Four torchlit iron braziers
-    const float bx[4] = {-1.85f, 1.85f, -2.8f, 2.8f};
-    const float bz[4] = {-2.6f, -2.6f, 0.6f, 0.6f};
-    for (int i = 0; i < 4; ++i) {
-        push_box(v, bx[i], floor_y + 0.55f, bz[i], 0.24f, 1.10f, 0.24f, 0.16f, 0.15f, 0.17f);
-        push_box(v, bx[i], floor_y + 1.16f, bz[i], 0.42f, 0.18f, 0.42f, 0.22f, 0.20f, 0.19f);
-        push_box(v, bx[i], floor_y + 1.38f, bz[i], 0.20f, 0.30f, 0.20f, 1.00f, 0.62f, 0.12f);
-        push_box(v, bx[i], floor_y + 1.56f, bz[i], 0.11f, 0.18f, 0.11f, 1.00f, 0.90f, 0.45f);
-    }
-
-    // Golden Triforce-inspired crest + carved gold "VR" medallion on north wall
-    const float ty = floor_y + 3.25f, tz = -4.25f;
-    push_tri(v, -0.24f, ty, tz, 0.24f, ty, tz, 0.0f, ty + 0.40f, tz, 0, 0, 1, 0.96f, 0.80f, 0.18f);
-    push_tri(v, -0.48f, ty - 0.40f, tz, 0.0f, ty - 0.40f, tz, -0.24f, ty, tz, 0, 0, 1, 0.96f, 0.80f, 0.18f);
-    push_tri(v, 0.0f, ty - 0.40f, tz, 0.48f, ty - 0.40f, tz, 0.24f, ty, tz, 0, 0, 1, 0.96f, 0.80f, 0.18f);
-    push_gold_vr_emblem(v, floor_y + 2.48f, -4.26f);
-
-    return v;
 }
 
 std::vector<VrVertex> build_link_hand_mesh(bool is_right) {

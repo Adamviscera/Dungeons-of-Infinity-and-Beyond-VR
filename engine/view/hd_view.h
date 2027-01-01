@@ -443,6 +443,9 @@ private:
     std::unique_ptr<FlatKinds> flat_kinds_;
     bool shows_kinds_ = false;
     bool keeps_still_ = false;
+    bool vr_rig_init_ = false;
+    std::vector<Stand> fp_stands_;
+    double vr_rig_x_ = 0, vr_rig_y_ = 0, vr_rig_z_ = 0;
 };
 
 }  // namespace beyond

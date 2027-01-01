@@ -23,6 +23,7 @@ mkdir -p classes java assets
 cp -r "$SDL2_JAVA_DIR"/. java/
 cp "$REPO_ROOT/engine/android"/*.java java/
 cp "$REPO_ROOT/platforms/apk/recompa.json" assets/
+if [ -f "$REPO_ROOT/platforms/quest/vr_splash.png" ]; then cp "$REPO_ROOT/platforms/quest/vr_splash.png" assets/vr_splash.png; fi
 
 aapt2 compile --dir "$REPO_ROOT/platforms/apk/res" -o res.zip
 aapt2 link res.zip \
@@ -37,6 +38,12 @@ aapt2 link res.zip \
 javac --release 8 -nowarn -Xlint:-options -encoding UTF-8 -cp "$ANDROID_JAR" -d classes $(find java -name '*.java')
 d8 --release --lib "$ANDROID_JAR" --min-api 24 --output . $(find classes -name '*.class')
 
+if [ -f lib/arm64-v8a/libmain.so ]; then
+    STRIP_BIN="${LLVM_STRIP:-$(command -v llvm-strip || command -v aarch64-linux-android-strip || true)}"
+    if [ -n "$STRIP_BIN" ]; then
+        "$STRIP_BIN" --strip-unneeded lib/arm64-v8a/libmain.so || true
+    fi
+fi
 touch -d 2026-01-01T00:00:00Z classes.dex lib/*/*.so
 TZ=UTC zip -q -X -9 whole.apk classes.dex lib/*/*.so
 zipalign -P 16 -f 4 whole.apk aligned.apk

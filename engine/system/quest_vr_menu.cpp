@@ -84,8 +84,8 @@ constexpr int kPanelY = 18;
 constexpr int kPanelW = QuestVrMenu::kWidth - 48;
 constexpr int kPanelH = QuestVrMenu::kHeight - 36;
 constexpr int kRowStartY = 96;
-constexpr int kRowPitch = 52;
-constexpr int kRowHeight = 44;
+constexpr int kRowPitch = 44;
+constexpr int kRowHeight = 38;
 constexpr int kRowX = 52;
 constexpr int kRowW = QuestVrMenu::kWidth - 104;
 
@@ -159,7 +159,14 @@ const char* row_label(int row) {
         case 5: return "MOTION CONTROLS";
         case 6: return "HAPTICS STRENGTH";
         case 7: return "REFRESH RATE";
-        case 8: return "RECENTER VIEW";
+        case 8: return "ART TONE";
+        case 9: return "CONTROL LAYOUT";
+        case 10: return "RECENTER VIEW";
+#if defined(BEYOND_VR_DEV_CHEATS)
+        case 11: return "DEV: INF HEARTS";
+        case 12: return "DEV: INF ITEMS";
+        case 13: return "DEV: MAX RUPEES";
+#endif
         default: return "";
     }
 }
@@ -192,7 +199,24 @@ const char* row_value(const VrState& vr, int row, bool& is_accent) {
         case 7:
             return (vr.comfort.refresh_rate_hz <= 72) ? "72 HZ" : "90 HZ";
         case 8:
+            is_accent = vr.comfort.dark_alttp_art;
+            return vr.comfort.dark_alttp_art ? "DARK ALTTP" : "ORIGINAL";
+        case 9:
+            is_accent = vr.comfort.vr_natural_controls;
+            return vr.comfort.vr_natural_controls ? "VR NATURAL" : "CLASSIC PAD";
+        case 10:
             return "RECENTER NOW";
+#if defined(BEYOND_VR_DEV_CHEATS)
+        case 11:
+            is_accent = vr.comfort.cheat_infinite_hearts;
+            return vr.comfort.cheat_infinite_hearts ? "ON (DEV)" : "OFF";
+        case 12:
+            is_accent = vr.comfort.cheat_infinite_items;
+            return vr.comfort.cheat_infinite_items ? "ON (DEV)" : "OFF";
+        case 13:
+            is_accent = vr.comfort.cheat_max_rupees;
+            return vr.comfort.cheat_max_rupees ? "ON (DEV)" : "OFF";
+#endif
         default:
             return "";
     }
@@ -239,8 +263,25 @@ bool QuestVrMenu::adjust_row(VrState& vr, int row, int dir) {
             vr.comfort.refresh_rate_hz = (vr.comfort.refresh_rate_hz <= 72) ? 90 : 72;
             return true;
         case 8:
+            vr.comfort.dark_alttp_art = !vr.comfort.dark_alttp_art;
+            return true;
+        case 9:
+            vr.comfort.vr_natural_controls = !vr.comfort.vr_natural_controls;
+            return true;
+        case 10:
             vr.comfort.recenter_requested = true;
             return true;
+#if defined(BEYOND_VR_DEV_CHEATS)
+        case 11:
+            vr.comfort.cheat_infinite_hearts = !vr.comfort.cheat_infinite_hearts;
+            return true;
+        case 12:
+            vr.comfort.cheat_infinite_items = !vr.comfort.cheat_infinite_items;
+            return true;
+        case 13:
+            vr.comfort.cheat_max_rupees = !vr.comfort.cheat_max_rupees;
+            return true;
+#endif
         default:
             return false;
     }
@@ -273,6 +314,9 @@ void QuestVrMenu::render_rgba(const VrState& vr, int hover_row, std::vector<uint
     constexpr Color kPillOn{30, 112, 92, 255};
     constexpr Color kPillOff{56, 64, 82, 255};
     constexpr Color kPillAction{164, 126, 36, 255};
+#if defined(BEYOND_VR_DEV_CHEATS)
+    constexpr Color kPillDevOn{168, 72, 32, 255};
+#endif
 
     c.fill_rect(kPanelX, kPanelY, kPanelW, kPanelH, kBg);
     c.fill_rect(kPanelX + 4, kPanelY + 4, kPanelW - 8, 64, kHeaderBg);
@@ -302,15 +346,19 @@ void QuestVrMenu::render_rgba(const VrState& vr, int hover_row, std::vector<uint
             c.stroke_rect(kRowX, ry, kRowW, kRowHeight, 2, kGoldDim);
         }
 
-        c.draw_text(kRowX + 24, ry + 11, row_label(r), 3, is_sel ? kGold : kText);
+        c.draw_text(kRowX + 24, ry + 9, row_label(r), 3, is_sel ? kGold : kText);
 
         bool accent = true;
         const char* val = row_value(vr, r, accent);
         const int pill_w = 320;
-        const int pill_h = 32;
+        const int pill_h = 28;
         const int pill_x = kRowX + kRowW - pill_w - 14;
         const int pill_y = ry + (kRowHeight - pill_h) / 2;
-        const Color pill_col = (r == 8) ? kPillAction : (accent ? kPillOn : kPillOff);
+#if defined(BEYOND_VR_DEV_CHEATS)
+        const Color pill_col = (r == 10) ? kPillAction : (r >= 11 ? (accent ? kPillDevOn : kPillOff) : (accent ? kPillOn : kPillOff));
+#else
+        const Color pill_col = (r == 10) ? kPillAction : (accent ? kPillOn : kPillOff);
+#endif
         c.fill_rect(pill_x, pill_y, pill_w, pill_h, pill_col);
         if (is_sel) c.stroke_rect(pill_x, pill_y, pill_w, pill_h, 2, kGold);
 
@@ -318,7 +366,7 @@ void QuestVrMenu::render_rgba(const VrState& vr, int hover_row, std::vector<uint
         const int vx = pill_x + (pill_w - vw) / 2;
         const int vy = pill_y + (pill_h - 14) / 2;
         c.draw_text(vx, vy, val, 2, kText);
-        if (r != 8) {
+        if (r != 10) {
             c.draw_text(pill_x + 10, vy, "<", 2, kGold);
             c.draw_text(pill_x + pill_w - 20, vy, ">", 2, kGold);
         }

@@ -24,7 +24,7 @@ function NovaLogo_Init() {
     // Between which columns the letters of a line stand. The pieces lie edge to edge, so the soft shade has no gaps
     NovaLogo_AddLine(logo.pieces, 0, 0, 166, [300, 427, 530, 638, 742, 822, 930, 1040, 1125, 1214, 1300]);
     NovaLogo_AddLine(logo.pieces, 1, 166, 262, [0, 186, 437, 605, 718, 966, 1072, 1275, 1600]);
-    NovaLogo_AddLine(logo.pieces, 2, 588, 140, [183, 300, 408, 538, 654, 737, 837, 941, 1051, 1176, 1304, 1438]);
+    NovaLogo_AddLine(logo.pieces, 2, 588, 140, [225, 342, 450, 580, 696, 779, 879, 983, 1093, 1218, 1380]);
     // The first and the last letter of the large line reach further down than the others
     logo.pieces[10].height = 422;
     logo.pieces[17].height = 422;
@@ -144,7 +144,7 @@ function NovaLogo_DrawParts(x, y, width, parts) {
     NovaLogo_Begin(shd_NovaLogo);
     shader_set_uniform_f(logo.shine, parts.gleam, parts.gleam > -1 ? 1 : 0, parts.shine, parts.light);
     var whole = !comes;
-    for (var i = 0; i < 3; i++) whole = whole && parts.letters[i] - 10 * parts.steps[i] >= 1;
+    for (var i = 0; i < 3; i++) whole = whole && parts.letters[i] - 9 * parts.steps[i] >= 1;
     shader_set_uniform_f(logo.alone, whole ? 0 : above, whole ? 0 : below);
     if (whole) NovaLogo_Piece(smaller, 0, 0, NovaLogo_Wide, NovaLogo_High, x, y, scale, NovaLogo_Colour(1, 0, NovaLogo_Wide), 1);
     else {

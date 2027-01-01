@@ -17,6 +17,7 @@
 #include "view/read.h"
 #include "view/shader_tools.h"
 #include "view/threads.h"
+#include "script/array.h"
 #include "world/world.h"
 
 namespace beyond {
@@ -100,6 +101,55 @@ void HdView::sync_vr_globals() {
                                 : static_cast<double>(vr.snap_yaw_deg);
     const double norm_yaw = std::fmod(std::fmod(move_yaw, 360.0) + 360.0, 360.0);
     globals.set(third_turn_, Value(norm_yaw));
+
+    // Sync player hearts for VR damage/low-health haptics and apply optional temporary QA dev cheats.
+    const Value* inv_val = globals.find(world_.memory.names.number("Inventory"));
+    Struct* inv = inv_val ? inv_val->structure() : nullptr;
+    const Value* items_val = inv ? inv->find(world_.memory.names.number("ItemData")) : nullptr;
+    Array* items = items_val ? items_val->array() : nullptr;
+    const Name amount_name = world_.memory.names.number("Amount");
+    if (items && items->values.size() > 40) {
+        if (Struct* heart = items->values[17].structure()) {
+            const Value* hv_val = heart->find(amount_name);
+            if (hv_val && hv_val->is_number()) {
+                VrState::get().player_hearts = static_cast<int>(std::lround(read_number(hv_val, -1.0)));
+            }
+        }
+#if defined(BEYOND_VR_DEV_CHEATS)
+        if (vr.comfort.cheat_infinite_hearts) {
+            Struct* heart = items->values[17].structure();
+            Struct* heart_max = items->values[18].structure();
+            if (heart && heart_max) {
+                const double cap = std::max(read_number(heart_max->find(amount_name), 20.0), 3.0);
+                heart->set(amount_name, Value(cap));
+            }
+            const Value* assists_val = globals.find(world_.memory.names.number("NovaAssists"));
+            if (Array* assists = assists_val ? assists_val->array() : nullptr) {
+                if (!assists->values.empty()) assists->values[0] = Value(true);
+            }
+        }
+        if (vr.comfort.cheat_infinite_items) {
+            if (Struct* bombs = items->values[5].structure()) {
+                if (const Value* bv = bombs->find(amount_name)) {
+                    if (Array* ba = bv->array(); ba && !ba->values.empty()) ba->values[0] = Value(99.0);
+                }
+            }
+            if (Struct* arrows = items->values[1].structure()) {
+                if (const Value* av = arrows->find(amount_name)) {
+                    if (Array* aa = av->array(); aa && !aa->values.empty()) aa->values[0] = Value(99.0);
+                }
+            }
+            if (Struct* magic = items->values[26].structure()) {
+                magic->set(amount_name, Value(64.0));
+            }
+        }
+        if (vr.comfort.cheat_max_rupees) {
+            if (Struct* rupee = items->values[40].structure()) {
+                rupee->set(amount_name, Value(9999.0));
+            }
+        }
+#endif
+    }
 }
 
 // Nothing changes in front of somebody who can act: neither the quality nor the number of pixels, whatever has been found out about the computer. That waits
@@ -927,6 +977,9 @@ bool HdView::draw_again(double much) {
     again_ = true;
     draw_picture();
     again_ = false;
+    if (VrState::get().active) {
+        VrState::get().in_game_menu = is_game_menu_open();
+    }
     graphics_.draw_rest(rest_, signs_.look_back(early()));
     graphics_.set_settings(before);
     return true;
@@ -1296,18 +1349,21 @@ void HdView::draw_rooms(float early) {
         if (flight) shaders_.go_around(true);
         VrState& vr = VrState::get();
         if (vr.active && vr.should_render && vr.callbacks.begin_eye && from_behind_) {
-            std::vector<Stand> fp_saved;
-            if (vr.mode == VrCameraMode::kFirstPerson) {
-                fp_saved = stands_;
-                stands_.erase(std::remove_if(stands_.begin(), stands_.end(),
-                                             [](const Stand& s) { return s.type && s.type->hero; }),
-                              stands_.end());
+            const bool hide_hero_fp = (vr.mode == VrCameraMode::kFirstPerson);
+            if (hide_hero_fp) {
+                fp_stands_.clear();
+                fp_stands_.reserve(stands_.size());
+                for (const Stand& s : stands_) {
+                    if (!(s.type && s.type->hero)) fp_stands_.push_back(s);
+                }
+                stands_.swap(fp_stands_);
             }
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
-            // Full 6DoF world scale: 16 game units/m in First-Person (~1:1 Link eye height) and 26 units/m in 3rd-Person.
-            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 16.0 : 26.0;
+            // Human-scale 6DoF calibration: 15.0 game units/m in FP (~1.60m Link height) and 18.5 units/m in 3P
+            // for natural sword-reach stereo depth perception and grand medieval castle proportions.
+            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 15.0 : 18.5;
             const TiltedCamera::Follow base_follow = follower_.eye();
             const double pi = std::acos(-1.0);
             const double rad_to_deg = 180.0 / pi;
@@ -1317,9 +1373,28 @@ void HdView::draw_rooms(float early) {
             const double rig_turn = base_follow.turn * deg_to_rad;
             const double rig_down = base_follow.down * deg_to_rad;
             const double rig_back = base_follow.away * std::cos(rig_down);
-            const double rig_x = base_follow.x - rig_back * std::sin(rig_turn);
-            const double rig_y = base_follow.y + rig_back * std::cos(rig_turn);
-            const double rig_z = std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
+            const double target_rig_x = base_follow.x - rig_back * std::sin(rig_turn);
+            const double target_rig_y = base_follow.y + rig_back * std::cos(rig_turn);
+            const double target_rig_z = std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
+            // Natural spring-damped camera inertia & seamless 3P/FP room transitions (glides smoothly across door slides).
+            Instance* const cam_inst = world_.first(things_.camera());
+            const bool in_room_transition = cam_inst && read_number(cam_inst->find(passes_), 0) != 0;
+            const double delta_dist = vr_rig_init_ ? std::hypot(target_rig_x - vr_rig_x_, target_rig_y - vr_rig_y_) : 999.0;
+            if (!vr_rig_init_ || delta_dist > 260.0) {
+                vr_rig_x_ = target_rig_x;
+                vr_rig_y_ = target_rig_y;
+                vr_rig_z_ = target_rig_z;
+                vr_rig_init_ = true;
+            } else {
+                const double smooth_xy = in_room_transition ? 0.22 : (vr.mode == VrCameraMode::kFirstPerson ? 0.55 : 0.36);
+                const double smooth_z = in_room_transition ? 0.20 : 0.28;
+                vr_rig_x_ += (target_rig_x - vr_rig_x_) * smooth_xy;
+                vr_rig_y_ += (target_rig_y - vr_rig_y_) * smooth_xy;
+                vr_rig_z_ += (target_rig_z - vr_rig_z_) * smooth_z;
+            }
+            const double rig_x = vr_rig_x_;
+            const double rig_y = vr_rig_y_;
+            const double rig_z = vr_rig_z_;
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
                 const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
@@ -1361,7 +1436,7 @@ void HdView::draw_rooms(float early) {
             contents.reuse_world_passes = false;
             vr.rendered_world = true;
             vr.in_title_menu = false;
-            if (!fp_saved.empty()) stands_.swap(fp_saved);
+            if (hide_hero_fp) stands_.swap(fp_stands_);
         } else {
             finish(scene_.draw(contents), camera, lighting_, stage, own, early, static_cast<float>(1 - dark));
             if (old_view_) show_old_view(own, early);
@@ -1455,13 +1530,13 @@ void HdView::look_from_behind() {
         if (vr.mode == VrCameraMode::kFirstPerson) {
             wish.down = 0.0;
             wish.away = 0.01;
-            wish.high = 16.0;
+            wish.high = 18.0;
             wish.through = true;
         } else {
-            constexpr double kAwayPresets[3] = {58.0, 74.0, 92.0};
-            constexpr double kHighPresets[3] = {15.0, 18.0, 21.0};
+            constexpr double kAwayPresets[3] = {46.0, 60.0, 76.0};
+            constexpr double kHighPresets[3] = {14.0, 16.5, 19.0};
             const int dist_idx = std::clamp(vr.comfort.camera_distance, 0, 2);
-            wish.down = 14.0;
+            wish.down = 12.5;
             wish.away = kAwayPresets[dist_idx];
             wish.high = kHighPresets[dist_idx];
         }

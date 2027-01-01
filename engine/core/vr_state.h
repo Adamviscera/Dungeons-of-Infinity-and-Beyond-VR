@@ -88,6 +88,13 @@ struct VrComfortSettings {
     bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
     int quick_menu_cursor = 0;      // Selected row in VR Settings menu (0..8)
     bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu
+    bool dark_alttp_art = true;       // Moody ALttP dark-fantasy grading + ambient light scattering
+    bool vr_natural_controls = true;  // True = VR Natural (trigger attack/shield), False = Classic Gamepad
+#if defined(BEYOND_VR_DEV_CHEATS)
+    bool cheat_infinite_hearts = false;  // Temporary QA cheat: full hearts / no heart loss
+    bool cheat_infinite_items = false;   // Temporary QA cheat: 99 bombs, 99 arrows, full magic
+    bool cheat_max_rupees = false;       // Temporary QA cheat: 9999 rupees
+#endif
 };
 
 struct VrCallbacks {
