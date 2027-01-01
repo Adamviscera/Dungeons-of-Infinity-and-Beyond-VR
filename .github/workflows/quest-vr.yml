@@ -33,7 +33,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/quest-sdk
-          key: quest-sdk-ndk28c-api36-sdl23210-oxr1143-v1
+          key: quest-sdk-ndk28c-api36-sdl23210-oxr1143-v2
 
       - name: Download Android NDK r28c, SDK 36, Build-Tools 36, SDL2 2.32.10, and Khronos OpenXR 1.1.43
         if: steps.sdk-cache.outputs.cache-hit != 'true'
@@ -65,8 +65,11 @@ jobs:
           rm -f openxr.aar
 
       - name: Build SDL2 for Android arm64-v8a
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
+          if [ -f /tmp/quest-sdk/sdl2/install-arm64/lib/libSDL2.so ] && [ -f /tmp/quest-sdk/sdl2/install-arm64/lib/cmake/SDL2/SDL2Config.cmake ]; then
+            echo 'SDL2 already built in cache'
+            exit 0
+          fi
           cmake -G Ninja \
             -S /tmp/quest-sdk/sdl2/SDL2-2.32.10 \
             -B /tmp/quest-sdk/sdl2/build-arm64 \
@@ -106,6 +109,7 @@ jobs:
             -DBEYOND_QUEST_VR=ON \
             -DBEYOND_OPENXR_DIR=/tmp/quest-sdk/openxr/aar \
             -DBEYOND_VERSION=3.2.0 \
+            -DCMAKE_FIND_ROOT_PATH=/tmp/quest-sdk/sdl2/install-arm64 \
             -DSDL2_DIR=/tmp/quest-sdk/sdl2/install-arm64/lib/cmake/SDL2
           cmake --build build-quest-cmake --target beyond
           ccache -s
