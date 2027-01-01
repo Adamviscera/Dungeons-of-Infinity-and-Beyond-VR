@@ -68,6 +68,7 @@ bool Screen::start(Window& window, std::string& error) {
     std::string xr_error;
     if (QuestXR::instance().start(xr_error)) {
         turned_ = true;  // Keep offscreen texture_ active so flat menus/titles blit cleanly to HUD Quad Layer
+        window.set_waiting(false);  // OpenXR paces frames via xrWaitFrame; disable Android SurfaceView VSync
     } else {
         turned_ = window.takes_copies();
     }
@@ -216,6 +217,8 @@ void Screen::show() {
     kept_ = is_aside_;
     if (VrState::get().active) {
         QuestXR::instance().end_frame(is_aside_ ? texture_ : 0, width_, height_);
+        hdr_.leave();
+        return;  // Never call eglSwapBuffers on Android SurfaceView while OpenXR owns the display
     }
     if (is_aside_) paint(texture_);
     else make_opaque();
@@ -229,6 +232,7 @@ bool Screen::show_again() {
     if (VrState::get().active) {
         QuestXR::instance().begin_frame();
         QuestXR::instance().end_frame(0, 0, 0);
+        return true;
     }
     paint(texture_);
     window_->swap();

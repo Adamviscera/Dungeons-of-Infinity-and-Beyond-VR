@@ -66,8 +66,8 @@ namespace {
 #define VR_LOGE(...) ((void)0)
 #endif
 
-constexpr int kHudWidth = 1920;
-constexpr int kHudHeight = 1080;
+constexpr int kHudWidth = 1280;
+constexpr int kHudHeight = 720;
 constexpr float kSnapTurnThreshold = 0.65f;
 constexpr float kSnapTurnReset = 0.25f;
 constexpr float kPi = 3.14159265358979323846f;
@@ -166,6 +166,7 @@ struct QuestXR::Impl {
     int menu_hover_row = -1;
     int applied_refresh_hz = 72;
     int boot_ready_frames = 0;
+    bool was_in_title = false;
     std::vector<uint8_t> menu_rgba;
     float last_raw_yaw_deg = 0.0f;
     float screen_yaw_rad = 0.0f;
@@ -763,9 +764,9 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1440);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1440);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1440, h > 0 ? h : 1440, true)) {
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1280);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1280);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1280, h > 0 ? h : 1280, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -936,6 +937,7 @@ void QuestXR::begin_frame() {
     vr.rendered_hud = false;
     vr.in_title_menu = false;
     vr.in_game_menu = false;
+    vr.loading_world = false;
     if (!impl_->session_running) return;
 
     XrFrameWaitInfo fwi{XR_TYPE_FRAME_WAIT_INFO, nullptr};
@@ -1096,6 +1098,8 @@ void QuestXR::poll_input() {
             impl_->screen_yaw_rad = -impl_->last_raw_yaw_deg * kDegToRad;
             impl_->menu_dirty = true;
             impl_->menu_hover_row = -1;
+        } else {
+            std::vector<uint8_t>().swap(impl_->menu_rgba);
         }
         apply_haptics(0.35f, 0.35f, 0.05f);
     }
@@ -1158,6 +1162,7 @@ void QuestXR::poll_input() {
 
         if (btn_b && !impl_->prev_vr_menu_b) {
             vr.comfort.quick_menu_open = false;
+            std::vector<uint8_t>().swap(impl_->menu_rgba);
             apply_haptics(0.22f, 0.22f, 0.03f);
         }
 
@@ -1370,13 +1375,13 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                                             impl_->local_space, 2, proj_views};
 
     const bool submit_world = vr.should_render && (vr.rendered_world || (impl_->has_world_frame && fallback_texture == 0));
+    if (vr.in_title_menu) {
+        impl_->was_in_title = true;
+    }
     if (vr.rendered_world) {
         impl_->has_world_frame = true;
         impl_->has_game_frame = true;
-        if (impl_->splash_tex) {
-            glDeleteTextures(1, &impl_->splash_tex);
-            impl_->splash_tex = 0;
-        }
+        impl_->was_in_title = false;
         impl_->last_world_views[0] = impl_->views[0];
         impl_->last_world_views[1] = impl_->views[1];
     } else if (fallback_texture != 0) {
@@ -1425,8 +1430,12 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     }
     const bool splash_holding = !submit_world && !impl_->has_game_frame && impl_->splash_tex != 0 &&
                                 (impl_->frame_counter < 240 || impl_->boot_ready_frames < 45);
+    const bool masking_vr_load = !submit_world && !vr.in_title_menu && impl_->splash_tex != 0 &&
+                                 (vr.loading_world || impl_->was_in_title);
     if (vr.should_render && !vr.rendered_hud && allow_fallback_blit && impl_->blit_prog) {
-        const bool draw_splash = splash_holding || (!impl_->has_game_frame && (fallback_texture == 0 || fallback_width <= 0 || fallback_height <= 0) && impl_->splash_tex != 0);
+        const bool draw_splash = splash_holding || masking_vr_load ||
+                                 (!impl_->has_game_frame && (fallback_texture == 0 || fallback_width <= 0 || fallback_height <= 0) && impl_->splash_tex != 0);
+        const bool title_with_backdrop = !draw_splash && vr.in_title_menu && impl_->splash_tex != 0 && fallback_texture != 0;
         const GLuint src_tex = draw_splash ? impl_->splash_tex : fallback_texture;
         if (src_tex != 0) {
             int hw = 0, hh = 0;
@@ -1438,15 +1447,25 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 glDisable(GL_DEPTH_TEST);
                 glDisable(GL_BLEND);
                 glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                glClearColor(0.0f, 0.0f, 0.0f, vr.in_title_menu ? 0.0f : 1.0f);
+                glClearColor(0.0f, 0.0f, 0.0f, (vr.in_title_menu && !title_with_backdrop) ? 0.0f : 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT);
                 glUseProgram(impl_->blit_prog);
                 glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, src_tex);
                 glBindBuffer(GL_ARRAY_BUFFER, impl_->blit_vbo);
                 glEnableVertexAttribArray(0);
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                if (title_with_backdrop) {
+                    glBindTexture(GL_TEXTURE_2D, impl_->splash_tex);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    glEnable(GL_BLEND);
+                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    glBindTexture(GL_TEXTURE_2D, fallback_texture);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    glDisable(GL_BLEND);
+                } else {
+                    glBindTexture(GL_TEXTURE_2D, src_tex);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                }
                 glDisableVertexAttribArray(0);
                 glUseProgram(0);
                 glBindBuffer(GL_ARRAY_BUFFER, 0);

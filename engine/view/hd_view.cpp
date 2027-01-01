@@ -157,7 +157,7 @@ void HdView::sync_vr_globals() {
 // game stands still (Play::holds). In another window only the pixels change.
 HdView::Step HdView::next_step(const Size& shown) {
     int own = std::clamp(static_cast<int>(global(wanted_quality_, 0)), 0, kQualities);
-    if (VrState::get().active && own == 0) own = 3;  // Default to Quality::kFull (crisp native eye resolution) in Quest 3 VR
+    if (VrState::get().active && own == 0) own = 2;  // Default to Quality::kLight on Quest 3 VR (4x lower per-eye fill & VRAM, no 3rd-pass mirror FBO)
     const int window = steps_in(shown);
     const bool is_chosen = !on_ || own != own_, is_turned = window != std::exchange(window_scale_, window);
     sight_ = std::exchange(covered_, Workshop::Sight::kRooms);
@@ -520,7 +520,11 @@ void HdView::begin_picture() {
     const bool returning = from_behind_ && !from_behind && on_ && flown_ < 1 && !jumped_ && !shows_kinds_ && !is_hidden_;
     const Size shown = from_behind ? not_too_long(whole) : returning ? behind_size_ : whole;
     const double aspect = std::exchange(aspect_, static_cast<double>(shown.width) / std::max(shown.height, 1));
-    if (!on_ && !can_draw(step.quality)) return;  // the flat picture stays a little longer
+    if (!on_ && !can_draw(step.quality)) {
+        if (VrState::get().active) VrState::get().loading_world = true;
+        return;  // the flat picture stays a little longer (masked behind VR splash on Quest)
+    }
+    if (VrState::get().active && !from_behind) VrState::get().loading_world = true;
     // Another eye comes at once: all that is painted stays, and the scene only makes other flat pictures (Scene::fit_flat).
     const bool turns_over = from_behind != from_behind_;
     if (turns_over) {
@@ -539,6 +543,14 @@ void HdView::begin_picture() {
     scale_ = step.scale;
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
+    if (VrState::get().active && from_behind_) {
+        constexpr int kVrMaxScene = 960;
+        if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
+            const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
+            fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
+            fitting_.scene.height = std::max(1, static_cast<int>(std::lround(fitting_.scene.height * s)));
+        }
+    }
     AllAround::set(from_behind_);
     shaders_.go_around(from_behind_);
     // The pictures of plants for the lighter qualities show them from the south, so for this eye they have every leaf there, too.

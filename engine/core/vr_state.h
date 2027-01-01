@@ -117,6 +117,7 @@ struct VrState {
     bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
     bool in_title_menu = false;      // True when 3D Vista title screen is active
     bool in_game_menu = false;       // True when pause/inventory/map/dialogue/chess menu is open
+    bool loading_world = false;      // True while 3D VR gameplay room/shaders are initializing
 
     VrCameraMode mode = VrCameraMode::kBehindLink;
     VrEquippedItem equipped_item = VrEquippedItem::kDefault;
