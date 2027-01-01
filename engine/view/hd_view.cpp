@@ -81,7 +81,9 @@ double HdView::global(Name name, double otherwise) const { return read_number(wo
 // until the rooms are in the dark, and comes then if its shaders are there. What the player chooses comes at once, and as long as those are missing the
 // game stands still (Play::holds). In another window only the pixels change.
 HdView::Step HdView::next_step(const Size& shown) {
-    const int own = std::clamp(static_cast<int>(global(wanted_quality_, 0)), 0, kQualities), window = steps_in(shown);
+    int own = std::clamp(static_cast<int>(global(wanted_quality_, 0)), 0, kQualities);
+    if (VrState::get().active && own == 0) own = 3;  // Default to Quality::kFull (crisp native eye resolution) in Quest 3 VR
+    const int window = steps_in(shown);
     const bool is_chosen = !on_ || own != own_, is_turned = window != std::exchange(window_scale_, window);
     sight_ = std::exchange(covered_, Workshop::Sight::kRooms);
     choice.be_careful(shaders_.are_slow());
@@ -191,6 +193,10 @@ bool HdView::take_size(Size& scene) {
 
 // How large the game shows the room. It says so from its second picture on, and once more in the first one of a window that has another size.
 Size HdView::shown_size() const {
+    const VrState& vr = VrState::get();
+    if (vr.active && vr.eyes[0].width > 0 && vr.eyes[0].height > 0) {
+        return {vr.eyes[0].width, vr.eyes[0].height};
+    }
     if (travel_) return travel_->kept;
     Instance* const renderer = world_.first(things_.renderer());
     const auto told = [&](Name name) { return read_whole(renderer ? renderer->find(name) : nullptr, 0); };
@@ -1121,7 +1127,8 @@ void HdView::show_old_view(const Rectangle& to, float early) {
 void HdView::finish(int scene, const TiltedCamera& camera, const Lighting& lighting, const Stage& stage, const Rectangle& to, float early, float light) {
     // The lighter qualities blur the rows that are far away from above. From behind him rows say nothing of that, and all of the picture is sharp.
     const double rows_tell = from_behind_ && !is_full(quality_) ? 1 - flown_ : 1;
-    Lens::Sources from{scene, camera, lighting, stage, time_, global(blur_, 5) / 10 * rows_tell};
+    const double vr_blur = VrState::get().active ? 0.0 : global(blur_, 5) / 10 * rows_tell;
+    Lens::Sources from{scene, camera, lighting, stage, time_, vr_blur};
     from.depths = camera.is_around() ? scene_.depths() : 0;
     if (from.depths && !sky_ && Horizon::is_there(rooms_)) {
         const Horizon::Air air = Horizon::air(lighting, rooms_, camera);
@@ -1397,7 +1404,7 @@ void HdView::look_from_behind() {
         const VrState& vr = VrState::get();
         wish.turn = static_cast<double>(vr.eyes[0].yaw_deg);
         wish.down = std::clamp(static_cast<double>(vr.eyes[0].pitch_deg), -80.0, 80.0);
-        wish.shoulder = 0;  // Centered directly behind Link
+        wish.shoulder = -1;  // Disable over-the-shoulder offset so Link stays dead-center between both eyes
         const double rad_to_deg = 180.0 / std::acos(-1.0);
         const double vr_vfov = static_cast<double>(vr.eyes[0].fov.angle_up - vr.eyes[0].fov.angle_down) * rad_to_deg;
         if (vr_vfov > 40.0 && vr_vfov < 130.0) wish.view = vr_vfov;

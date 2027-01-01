@@ -373,6 +373,25 @@ void take_events(Window& window, Input& input) {
         input.handle(event, window);
     }
     if (!window.focused()) input.set_focus(false);  // on a phone it only counts after a while
+    {
+        const VrState& vr = VrState::get();
+        static bool vr_ptr_down = false;
+        if (vr.active && vr.menu_pointer.active) {
+            float vx = vr.menu_pointer.u;
+            float vy = vr.menu_pointer.v;
+            window.finger_to_window(vx, vy);
+            if (vr.menu_pointer.pressed) {
+                input.pointers.follow_finger(999, vx, vy, !vr_ptr_down, false);
+                vr_ptr_down = true;
+            } else if (vr_ptr_down) {
+                input.pointers.follow_finger(999, vx, vy, false, true);
+                vr_ptr_down = false;
+            }
+        } else if (vr_ptr_down) {
+            input.pointers.follow_finger(999, 0.0f, 0.0f, false, true);
+            vr_ptr_down = false;
+        }
+    }
     input.arrange(window);
     window.show_pointer(input.mouse_in_use());
     window.catch_pointer(input.look.catches());

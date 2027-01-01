@@ -26,6 +26,8 @@ void QuestXR::apply_haptics(float, float, float) {}
 
 #else
 
+#include "system/quest_vr_assets.h"
+
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
@@ -44,19 +46,21 @@ void QuestXR::apply_haptics(float, float, float) {}
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace beyond {
+
+using namespace vr_assets;
 
 namespace {
 
 constexpr int kHudWidth = 1280;
 constexpr int kHudHeight = 720;
-constexpr float kSnapTurnStepDeg = 30.0f;
 constexpr float kSnapTurnThreshold = 0.65f;
 constexpr float kSnapTurnReset = 0.25f;
 constexpr float kPi = 3.14159265358979323846f;
-constexpr float kRadToDeg = 180.0f / kPi;
+constexpr float kDegToRad = kPi / 180.0f;
 
 #ifndef GL_RGBA8
 #define GL_RGBA8 0x8058
@@ -80,428 +84,11 @@ struct XrSwapchainData {
     uint32_t current_index = 0;
 };
 
-struct Mat4 {
-    float m[16] = {
-        1, 0, 0, 0,
-        0, 1, 0, 0,
-        0, 0, 1, 0,
-        0, 0, 0, 1,
-    };
-};
-
-Mat4 mat4_mul(const Mat4& a, const Mat4& b) {
-    Mat4 r{};
-    for (int c = 0; c < 4; ++c) {
-        for (int row = 0; row < 4; ++row) {
-            float sum = 0.0f;
-            for (int k = 0; k < 4; ++k) sum += a.m[k * 4 + row] * b.m[c * 4 + k];
-            r.m[c * 4 + row] = sum;
-        }
-    }
-    return r;
-}
-
-Mat4 mat4_from_pose(const XrPosef& p) {
-    const float x = p.orientation.x, y = p.orientation.y, z = p.orientation.z, w = p.orientation.w;
-    const float xx = x * x, yy = y * y, zz = z * z;
-    const float xy = x * y, xz = x * z, yz = y * z;
-    const float wx = w * x, wy = w * y, wz = w * z;
-    Mat4 r{};
-    r.m[0] = 1.0f - 2.0f * (yy + zz);
-    r.m[1] = 2.0f * (xy + wz);
-    r.m[2] = 2.0f * (xz - wy);
-    r.m[3] = 0.0f;
-    r.m[4] = 2.0f * (xy - wz);
-    r.m[5] = 1.0f - 2.0f * (xx + zz);
-    r.m[6] = 2.0f * (yz + wx);
-    r.m[7] = 0.0f;
-    r.m[8] = 2.0f * (xz + wy);
-    r.m[9] = 2.0f * (yz - wx);
-    r.m[10] = 1.0f - 2.0f * (xx + yy);
-    r.m[11] = 0.0f;
-    r.m[12] = p.position.x;
-    r.m[13] = p.position.y;
-    r.m[14] = p.position.z;
-    r.m[15] = 1.0f;
-    return r;
-}
-
-Mat4 mat4_view_from_pose(const XrPosef& p) {
-    const Mat4 tr = mat4_from_pose(p);
-    Mat4 v{};
-    // Transpose 3x3 rotation
-    for (int c = 0; c < 3; ++c) {
-        for (int r = 0; r < 3; ++r) v.m[c * 4 + r] = tr.m[r * 4 + c];
-    }
-    const float px = p.position.x, py = p.position.y, pz = p.position.z;
-    v.m[12] = -(v.m[0] * px + v.m[4] * py + v.m[8] * pz);
-    v.m[13] = -(v.m[1] * px + v.m[5] * py + v.m[9] * pz);
-    v.m[14] = -(v.m[2] * px + v.m[6] * py + v.m[10] * pz);
-    v.m[15] = 1.0f;
-    return v;
-}
-
-Mat4 mat4_proj_from_fov(const XrFovf& fov, float znear, float zfar) {
-    const float tl = std::tan(fov.angleLeft);
-    const float tr = std::tan(fov.angleRight);
-    const float tu = std::tan(fov.angleUp);
-    const float td = std::tan(fov.angleDown);
-    const float w = std::max(tr - tl, 1e-4f);
-    const float h = std::max(tu - td, 1e-4f);
-    Mat4 p{};
-    std::memset(p.m, 0, sizeof(p.m));
-    p.m[0] = 2.0f / w;
-    p.m[5] = 2.0f / h;
-    p.m[8] = (tr + tl) / w;
-    p.m[9] = (tu + td) / h;
-    p.m[10] = -(zfar + znear) / (zfar - znear);
-    p.m[11] = -1.0f;
-    p.m[14] = -(2.0f * zfar * znear) / (zfar - znear);
-    return p;
-}
-
-// Extract yaw (clockwise from north), pitch (positive = looking down), and roll (head tilt)
-// in degrees from an OpenXR right-handed Y-up, -Z-forward quaternion.
-void quat_to_camera_angles(const XrQuaternionf& q, float& yaw_deg, float& pitch_deg, float& roll_deg) {
-    const float fx = -2.0f * (q.x * q.z + q.w * q.y);
-    const float fy = -2.0f * (q.y * q.z - q.w * q.x);
-    const float fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
-
-    const float ux = 2.0f * (q.x * q.y - q.w * q.z);
-    const float uy = 1.0f - 2.0f * (q.x * q.x + q.z * q.z);
-    const float uz = 2.0f * (q.y * q.z + q.w * q.x);
-
-    yaw_deg = std::atan2(fx, -fz) * kRadToDeg;
-    const float clamped_fy = std::clamp(-fy, -1.0f, 1.0f);
-    pitch_deg = std::asin(clamped_fy) * kRadToDeg;
-
-    float rx = -fz;
-    float rz = fx;
-    const float rlen = std::sqrt(rx * rx + rz * rz);
-    if (rlen > 1e-4f) {
-        rx /= rlen;
-        rz /= rlen;
-        const float dot_right = ux * rx + uz * rz;
-        roll_deg = std::atan2(dot_right, uy) * kRadToDeg;
-    } else {
-        roll_deg = 0.0f;
-    }
-}
-
-float wrap_angle_deg(float deg) {
-    while (deg >= 180.0f) deg -= 360.0f;
-    while (deg < -180.0f) deg += 360.0f;
-    return deg;
-}
-
-// --- Procedural 3D VR Mesh Builder (Dungeon Sanctum + Link Arms/Hands/Sword/Shield) ---
-
-struct VrVertex {
-    float x, y, z;
-    float nx, ny, nz;
-    float r, g, b;
-};
-
-void push_quad(std::vector<VrVertex>& out,
-               float x0, float y0, float z0,
-               float x1, float y1, float z1,
-               float x2, float y2, float z2,
-               float x3, float y3, float z3,
-               float nx, float ny, float nz,
-               float r, float g, float b) {
-    out.push_back({x0, y0, z0, nx, ny, nz, r, g, b});
-    out.push_back({x1, y1, z1, nx, ny, nz, r, g, b});
-    out.push_back({x2, y2, z2, nx, ny, nz, r, g, b});
-    out.push_back({x0, y0, z0, nx, ny, nz, r, g, b});
-    out.push_back({x2, y2, z2, nx, ny, nz, r, g, b});
-    out.push_back({x3, y3, z3, nx, ny, nz, r, g, b});
-}
-
-void push_box(std::vector<VrVertex>& out,
-              float cx, float cy, float cz,
-              float sx, float sy, float sz,
-              float r, float g, float b) {
-    const float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
-    const float x0 = cx - hx, x1 = cx + hx;
-    const float y0 = cy - hy, y1 = cy + hy;
-    const float z0 = cz - hz, z1 = cz + hz;
-    // +Z front
-    push_quad(out, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, r, g, b);
-    // -Z back
-    push_quad(out, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, r, g, b);
-    // +X right
-    push_quad(out, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, 1, 0, 0, r, g, b);
-    // -X left
-    push_quad(out, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, -1, 0, 0, r, g, b);
-    // +Y top
-    push_quad(out, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, 0, 1, 0, r, g, b);
-    // -Y bottom
-    push_quad(out, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, r, g, b);
-}
-
-void push_tri(std::vector<VrVertex>& out,
-              float x0, float y0, float z0,
-              float x1, float y1, float z1,
-              float x2, float y2, float z2,
-              float nx, float ny, float nz,
-              float r, float g, float b) {
-    out.push_back({x0, y0, z0, nx, ny, nz, r, g, b});
-    out.push_back({x1, y1, z1, nx, ny, nz, r, g, b});
-    out.push_back({x2, y2, z2, nx, ny, nz, r, g, b});
-}
-
-// Build a 360-degree Hyrule Dungeon Sanctum themed around Dungeons of Infinity's HD-2D rooms.
-std::vector<VrVertex> build_sanctum_mesh() {
-    std::vector<VrVertex> v;
-    const float floor_y = -1.45f;
-
-    // Checkered carved stone dungeon floor (10x10 tiles, 0.9m each)
-    for (int ix = -5; ix < 5; ++ix) {
-        for (int iz = -5; iz < 5; ++iz) {
-            const bool alt = ((ix + iz) & 1) != 0;
-            const float x0 = static_cast<float>(ix) * 0.9f;
-            const float z0 = static_cast<float>(iz) * 0.9f;
-            const float r = alt ? 0.22f : 0.17f;
-            const float g = alt ? 0.24f : 0.19f;
-            const float b = alt ? 0.27f : 0.22f;
-            push_quad(v, x0, floor_y, z0 + 0.9f, x0 + 0.9f, floor_y, z0 + 0.9f,
-                      x0 + 0.9f, floor_y, z0, x0, floor_y, z0, 0, 1, 0, r, g, b);
-        }
-    }
-
-    // Royal crimson & gold dungeon carpet leading to the floating screen
-    push_box(v, 0.0f, floor_y + 0.01f, -1.2f, 1.8f, 0.02f, 4.6f, 0.45f, 0.10f, 0.13f);
-    push_box(v, -0.82f, floor_y + 0.015f, -1.2f, 0.08f, 0.02f, 4.6f, 0.78f, 0.62f, 0.18f);
-    push_box(v,  0.82f, floor_y + 0.015f, -1.2f, 0.08f, 0.02f, 4.6f, 0.78f, 0.62f, 0.18f);
-
-    // Surrounding stone dungeon walls (4.5m radius, 4.2m tall)
-    const float wy = floor_y + 2.1f;
-    push_box(v,  0.0f, wy, -4.5f, 9.2f, 4.2f, 0.35f, 0.20f, 0.21f, 0.25f);  // North
-    push_box(v,  0.0f, wy,  4.5f, 9.2f, 4.2f, 0.35f, 0.18f, 0.19f, 0.23f);  // South
-    push_box(v, -4.5f, wy,  0.0f, 0.35f, 4.2f, 9.2f, 0.19f, 0.20f, 0.24f);  // West
-    push_box(v,  4.5f, wy,  0.0f, 0.35f, 4.2f, 9.2f, 0.19f, 0.20f, 0.24f);  // East
-
-    // Carved stone cornice trim & baseboard
-    push_box(v,  0.0f, floor_y + 0.18f, -4.3f, 9.0f, 0.36f, 0.22f, 0.26f, 0.27f, 0.30f);
-    push_box(v,  0.0f, floor_y + 4.05f, -4.3f, 9.0f, 0.30f, 0.28f, 0.26f, 0.27f, 0.30f);
-
-    // Eight dungeon stone pillars with capitals & plinths
-    const float px_list[4] = {-3.6f, -1.9f, 1.9f, 3.6f};
-    const float pz_list[2] = {-3.6f, 3.2f};
-    for (float px : px_list) {
-        for (float pz : pz_list) {
-            push_box(v, px, floor_y + 0.22f, pz, 0.68f, 0.44f, 0.68f, 0.27f, 0.28f, 0.31f);
-            push_box(v, px, floor_y + 2.15f, pz, 0.48f, 3.5f, 0.48f, 0.24f, 0.25f, 0.29f);
-            push_box(v, px, floor_y + 3.95f, pz, 0.70f, 0.34f, 0.70f, 0.28f, 0.29f, 0.33f);
-        }
-    }
-
-    // Four dungeon iron torch braziers with glowing embers (flanking the floating screen)
-    const float bx[4] = {-1.85f, 1.85f, -2.8f, 2.8f};
-    const float bz[4] = {-2.6f, -2.6f, 0.6f, 0.6f};
-    for (int i = 0; i < 4; ++i) {
-        push_box(v, bx[i], floor_y + 0.55f, bz[i], 0.24f, 1.10f, 0.24f, 0.16f, 0.15f, 0.17f);
-        push_box(v, bx[i], floor_y + 1.16f, bz[i], 0.42f, 0.18f, 0.42f, 0.22f, 0.20f, 0.19f);
-        // Flame core (bright warm gold/orange)
-        push_box(v, bx[i], floor_y + 1.38f, bz[i], 0.20f, 0.30f, 0.20f, 1.00f, 0.62f, 0.12f);
-        push_box(v, bx[i], floor_y + 1.56f, bz[i], 0.11f, 0.18f, 0.11f, 1.00f, 0.90f, 0.45f);
-    }
-
-    // Golden Triforce-inspired crest high on the north dungeon wall above the screen
-    const float ty = floor_y + 3.10f, tz = -4.25f;
-    // Top triangle
-    push_tri(v, -0.24f, ty, tz, 0.24f, ty, tz, 0.0f, ty + 0.40f, tz, 0, 0, 1, 0.96f, 0.80f, 0.18f);
-    // Bottom-left triangle
-    push_tri(v, -0.48f, ty - 0.40f, tz, 0.0f, ty - 0.40f, tz, -0.24f, ty, tz, 0, 0, 1, 0.96f, 0.80f, 0.18f);
-    // Bottom-right triangle
-    push_tri(v, 0.0f, ty - 0.40f, tz, 0.48f, ty - 0.40f, tz, 0.24f, ty, tz, 0, 0, 1, 0.96f, 0.80f, 0.18f);
-
-    return v;
-}
-
-// Build Link-themed 6DoF forearm + gauntlet + hand mesh in controller grip space.
-// is_right == true: carries a stylized Master-style sword; is_right == false: carries a Hylian-style forearm shield.
-std::vector<VrVertex> build_link_hand_mesh(bool is_right) {
-    std::vector<VrVertex> v;
-    const float side = is_right ? 1.0f : -1.0f;
-
-    // Forest-green Hylian tunic sleeve (upper forearm, extending back +Z toward elbow)
-    push_box(v, 0.0f, -0.01f, 0.20f, 0.092f, 0.090f, 0.20f, 0.13f, 0.48f, 0.20f);
-    // Tunic cuff fold
-    push_box(v, 0.0f, -0.01f, 0.11f, 0.098f, 0.096f, 0.03f, 0.10f, 0.38f, 0.16f);
-
-    // Brown leather bracer / gauntlet around wrist
-    push_box(v, 0.0f, -0.008f, 0.065f, 0.082f, 0.078f, 0.085f, 0.44f, 0.26f, 0.12f);
-    // Gold wrist buckle accent
-    push_box(v, side * 0.042f, -0.008f, 0.065f, 0.008f, 0.032f, 0.032f, 0.88f, 0.72f, 0.22f);
-
-    // Hand palm (warm skin tone)
-    push_box(v, 0.0f, -0.005f, -0.005f, 0.072f, 0.062f, 0.075f, 0.88f, 0.70f, 0.54f);
-    // Curled fingers gripping handle/hilt
-    push_box(v, 0.0f, -0.012f, -0.052f, 0.068f, 0.052f, 0.036f, 0.84f, 0.65f, 0.49f);
-    // Thumb on inner side
-    push_box(v, -side * 0.038f, 0.018f, -0.025f, 0.026f, 0.028f, 0.048f, 0.86f, 0.68f, 0.52f);
-
-    if (is_right) {
-        // Stylized Hylian / Master-inspired sword held in right hand (pointing forward -Z, slightly up)
-        // Grip wrapped in dark leather
-        push_box(v, 0.0f, 0.0f, -0.02f, 0.028f, 0.034f, 0.13f, 0.22f, 0.28f, 0.42f);
-        // Gold pommel
-        push_box(v, 0.0f, 0.0f, 0.055f, 0.036f, 0.036f, 0.025f, 0.90f, 0.74f, 0.20f);
-        // Winged royal-blue crossguard
-        push_box(v, 0.0f, 0.01f, -0.095f, 0.16f, 0.036f, 0.030f, 0.16f, 0.28f, 0.66f);
-        push_box(v, 0.0f, 0.01f, -0.095f, 0.034f, 0.042f, 0.034f, 0.92f, 0.76f, 0.22f);  // Gold gem center
-        // Polished steel blade
-        push_box(v, 0.0f, 0.01f, -0.34f, 0.042f, 0.012f, 0.46f, 0.78f, 0.84f, 0.90f);
-        // Blade tip
-        push_box(v, 0.0f, 0.01f, -0.59f, 0.024f, 0.010f, 0.06f, 0.85f, 0.90f, 0.96f);
-    } else {
-        // Stylized Hylian-inspired shield strapped to outer left forearm
-        const float sx = -0.075f;
-        // Royal blue shield body
-        push_box(v, sx, 0.01f, 0.02f, 0.022f, 0.28f, 0.22f, 0.14f, 0.26f, 0.62f);
-        // Silver metallic border trim
-        push_box(v, sx - 0.004f,  0.145f, 0.02f, 0.026f, 0.024f, 0.24f, 0.74f, 0.78f, 0.84f);
-        push_box(v, sx - 0.004f, -0.125f, 0.02f, 0.026f, 0.024f, 0.24f, 0.74f, 0.78f, 0.84f);
-        push_box(v, sx - 0.004f,  0.01f, -0.095f, 0.026f, 0.28f, 0.024f, 0.74f, 0.78f, 0.84f);
-        push_box(v, sx - 0.004f,  0.01f,  0.135f, 0.026f, 0.28f, 0.024f, 0.74f, 0.78f, 0.84f);
-        // Gold crest emblem on outer shield face
-        push_box(v, sx - 0.013f, 0.055f, 0.02f, 0.008f, 0.065f, 0.070f, 0.94f, 0.78f, 0.20f);
-        // Crimson bird motif accent
-        push_box(v, sx - 0.013f, -0.025f, 0.02f, 0.008f, 0.060f, 0.100f, 0.76f, 0.16f, 0.18f);
-    }
-
-    return v;
-}
-
-constexpr const char* kBlitVert = R"(
-attribute vec2 a_pos;
-varying vec2 v_uv;
-void main() {
-    gl_Position = vec4(a_pos, 0.0, 1.0);
-    v_uv = a_pos * 0.5 + 0.5;
-}
-)";
-
-constexpr const char* kBlitFrag = R"(
-precision mediump float;
-varying vec2 v_uv;
-uniform sampler2D u_tex;
-void main() {
-    gl_FragColor = texture2D(u_tex, v_uv);
-}
-)";
-
-constexpr const char* kLit3DVert = R"(
-attribute vec3 a_pos;
-attribute vec3 a_normal;
-attribute vec3 a_color;
-uniform mat4 u_mvp;
-uniform mat4 u_model;
-varying vec3 v_normal;
-varying vec3 v_color;
-varying vec3 v_world;
-void main() {
-    vec4 world = u_model * vec4(a_pos, 1.0);
-    v_world = world.xyz;
-    v_normal = normalize((u_model * vec4(a_normal, 0.0)).xyz);
-    v_color = a_color;
-    gl_Position = u_mvp * vec4(a_pos, 1.0);
-}
-)";
-
-constexpr const char* kLit3DFrag = R"(
-precision mediump float;
-varying vec3 v_normal;
-varying vec3 v_color;
-varying vec3 v_world;
-uniform float u_flicker;
-void main() {
-    vec3 n = normalize(v_normal);
-    vec3 light_dir = normalize(vec3(0.25, 0.85, 0.45));
-    float diff = max(dot(n, light_dir), 0.0);
-    // Warm dungeon torchlight falloff from front braziers
-    float d1 = length(v_world - vec3(-1.85, -0.07, -2.6));
-    float d2 = length(v_world - vec3( 1.85, -0.07, -2.6));
-    float torch = (1.0 / (1.0 + 0.28 * d1 * d1) + 1.0 / (1.0 + 0.28 * d2 * d2)) * u_flicker;
-    vec3 amb = vec3(0.22, 0.24, 0.30);
-    vec3 warm = vec3(1.0, 0.68, 0.34) * torch * 0.65;
-    vec3 lit = v_color * (amb + vec3(0.62, 0.64, 0.70) * diff + warm);
-    gl_FragColor = vec4(min(lit, vec3(1.0)), 1.0);
-}
-)";
-
-GLuint compile_shader(GLenum type, const char* src) {
-    const GLuint s = glCreateShader(type);
-    if (!s) return 0;
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
-GLuint make_blit_program() {
-    const GLuint vs = compile_shader(GL_VERTEX_SHADER, kBlitVert);
-    const GLuint fs = compile_shader(GL_FRAGMENT_SHADER, kBlitFrag);
-    if (!vs || !fs) {
-        if (vs) glDeleteShader(vs);
-        if (fs) glDeleteShader(fs);
-        return 0;
-    }
-    const GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glBindAttribLocation(prog, 0, "a_pos");
-    glLinkProgram(prog);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        glDeleteProgram(prog);
-        return 0;
-    }
-    return prog;
-}
-
-GLuint make_lit3d_program() {
-    const GLuint vs = compile_shader(GL_VERTEX_SHADER, kLit3DVert);
-    const GLuint fs = compile_shader(GL_FRAGMENT_SHADER, kLit3DFrag);
-    if (!vs || !fs) {
-        if (vs) glDeleteShader(vs);
-        if (fs) glDeleteShader(fs);
-        return 0;
-    }
-    const GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glBindAttribLocation(prog, 0, "a_pos");
-    glBindAttribLocation(prog, 1, "a_normal");
-    glBindAttribLocation(prog, 2, "a_color");
-    glLinkProgram(prog);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        glDeleteProgram(prog);
-        return 0;
-    }
-    return prog;
-}
-
-GLuint upload_mesh(const std::vector<VrVertex>& verts) {
-    GLuint vbo = 0;
-    glGenBuffers(1, &vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(VrVertex)), verts.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    return vbo;
+// Forward unit vector (-Z) transformed by an OpenXR quaternion.
+void quat_forward(const XrQuaternionf& q, float& fx, float& fy, float& fz) {
+    fx = -2.0f * (q.x * q.z + q.w * q.y);
+    fy = -2.0f * (q.y * q.z - q.w * q.x);
+    fz = -(1.0f - 2.0f * (q.x * q.x + q.y * q.y));
 }
 
 }  // namespace
@@ -515,6 +102,13 @@ struct QuestXR::Impl {
     XrSessionState session_state = XR_SESSION_STATE_UNKNOWN;
     bool session_running = false;
     bool focused = false;
+
+    // Supported Quest 3 native optimization extensions
+    bool ext_perf = false;
+    bool ext_refresh = false;
+    bool ext_foveation = false;
+    bool ext_color_space = false;
+    XrFoveationProfileFB foveation_profile = XR_NULL_HANDLE;
 
     XrSwapchainData eye_swapchains[2];
     XrSwapchainData hud_swapchain;
@@ -546,36 +140,53 @@ struct QuestXR::Impl {
     bool snap_armed = true;
     bool prev_rstick_click = false;
     bool prev_lstick_click = false;
+    bool prev_both_sticks = false;
+    bool prev_menu_ptr_pressed = false;
     float last_raw_yaw_deg = 0.0f;
     float screen_yaw_rad = 0.0f;
     bool screen_yaw_init = false;
+
     // 6DoF room-scale origin (recentered on startup and on Left Stick Click)
     float origin_x = 0.0f;
     float origin_y = 0.0f;
     float origin_z = 0.0f;
     bool origin_init = false;
-    // 6DoF right-hand sword swing detection (active only in 3D gameplay)
-    XrVector3f prev_right_hand_pos = {0.0f, 0.0f, 0.0f};
+
+    // 6DoF motion-control gesture state (active only in 3D gameplay)
+    XrVector3f prev_right_pos = {0.0f, 0.0f, 0.0f};
     XrTime prev_hand_time = 0;
-    bool prev_right_hand_valid = false;
-    int swing_hold_frames = 0;
-    int swing_cooldown_frames = 0;
+    bool prev_right_valid = false;
+    int sword_hold_frames = 0;
+    int sword_cooldown_frames = 0;
+    int item_hold_frames = 0;
+    int item_cooldown_frames = 0;
+    bool bow_drawing = false;
+    int bow_tick_step = 0;
+    bool bomb_primed = false;
+    float move_intensity = 0.0f;
+    int last_hearts = -1;
     uint32_t frame_counter = 0;
 
     bool has_world_frame = false;
     XrView last_world_views[2] = {};
 
-    // Blit & 3D lit VR shaders/meshes
+    // GLES2 programs & meshes
     GLuint blit_prog = 0;
     GLuint blit_vbo = 0;
+    GLuint vignette_prog = 0;
+    GLint loc_vig_strength = -1;
     GLuint lit_prog = 0;
     GLint loc_mvp = -1;
     GLint loc_model = -1;
     GLint loc_flicker = -1;
     GLuint sanctum_vbo = 0;
     GLsizei sanctum_count = 0;
+    GLuint laser_vbo = 0;
+    GLsizei laser_count = 0;
     GLuint hand_vbo[2] = {0, 0};
     GLsizei hand_count[2] = {0, 0};
+    GLuint item_vbo[9] = {};
+    GLsizei item_count[9] = {};
 
     bool create_swapchain(XrSwapchainData& sc, int width, int height, bool with_depth) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0,
@@ -583,6 +194,9 @@ struct QuestXR::Impl {
                                  GL_RGBA8, 1,
                                  static_cast<uint32_t>(width), static_cast<uint32_t>(height),
                                  1, 1, 1};
+        XrSwapchainCreateInfoFoveationFB fov_ci{XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB, nullptr, 0};
+        if (with_depth && ext_foveation) ci.next = &fov_ci;
+
         if (XR_FAILED(xrCreateSwapchain(session, &ci, &sc.handle))) return false;
         sc.width = width;
         sc.height = height;
@@ -590,7 +204,8 @@ struct QuestXR::Impl {
         uint32_t count = 0;
         if (XR_FAILED(xrEnumerateSwapchainImages(sc.handle, 0, &count, nullptr)) || count == 0) return false;
         std::vector<XrSwapchainImageOpenGLESKHR> images(count, {XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR, nullptr, 0});
-        if (XR_FAILED(xrEnumerateSwapchainImages(sc.handle, count, &count, reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())))) {
+        if (XR_FAILED(xrEnumerateSwapchainImages(sc.handle, count, &count,
+                                                 reinterpret_cast<XrSwapchainImageBaseHeader*>(images.data())))) {
             return false;
         }
 
@@ -651,6 +266,49 @@ struct QuestXR::Impl {
         sc.acquired = false;
     }
 
+    void apply_quest_optimizations() {
+        if (ext_perf) {
+            PFN_xrPerfSettingsSetPerformanceLevelEXT fn = nullptr;
+            if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrPerfSettingsSetPerformanceLevelEXT",
+                                                   reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
+                fn(session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+                fn(session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+            }
+        }
+        if (ext_refresh) {
+            PFN_xrRequestDisplayRefreshRateFB fn = nullptr;
+            if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrRequestDisplayRefreshRateFB",
+                                                   reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
+                fn(session, 90.0f);
+            }
+        }
+        if (ext_color_space) {
+            PFN_xrSetColorSpaceFB fn = nullptr;
+            if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrSetColorSpaceFB",
+                                                   reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
+                fn(session, XR_COLOR_SPACE_REC709_FB);
+            }
+        }
+        if (ext_foveation) {
+            PFN_xrCreateFoveationProfileFB create_fov = nullptr;
+            PFN_xrUpdateSwapchainFB update_sc = nullptr;
+            xrGetInstanceProcAddr(xr_instance, "xrCreateFoveationProfileFB", reinterpret_cast<PFN_xrVoidFunction*>(&create_fov));
+            xrGetInstanceProcAddr(xr_instance, "xrUpdateSwapchainFB", reinterpret_cast<PFN_xrVoidFunction*>(&update_sc));
+            if (create_fov && update_sc) {
+                XrFoveationLevelProfileCreateInfoFB level_ci{
+                    XR_TYPE_FOVEATION_LEVEL_PROFILE_CREATE_INFO_FB, nullptr,
+                    XR_FOVEATION_LEVEL_MEDIUM_FB, 0.0f, XR_FOVEATION_DYNAMIC_LEVEL_ENABLED_FB};
+                XrFoveationProfileCreateInfoFB prof_ci{XR_TYPE_FOVEATION_PROFILE_CREATE_INFO_FB, &level_ci};
+                if (XR_SUCCEEDED(create_fov(session, &prof_ci, &foveation_profile))) {
+                    XrSwapchainStateFoveationFB state{XR_TYPE_SWAPCHAIN_STATE_FOVEATION_FB, nullptr, 0, foveation_profile};
+                    for (int eye = 0; eye < 2; ++eye) {
+                        update_sc(eye_swapchains[eye].handle, reinterpret_cast<const XrSwapchainStateBaseHeaderFB*>(&state));
+                    }
+                }
+            }
+        }
+    }
+
     void draw_mesh(GLuint vbo, GLsizei count, const Mat4& vp, const Mat4& model, float flicker) const {
         if (!vbo || count <= 0 || !lit_prog) return;
         const Mat4 mvp = mat4_mul(vp, model);
@@ -668,8 +326,23 @@ struct QuestXR::Impl {
         glDrawArrays(GL_TRIANGLES, 0, count);
     }
 
-    // Render tracked 6DoF Link arms, gauntlets, sword (right), and Hylian shield (left) into the currently bound eye FBO.
-    void render_link_hands(int eye, bool clear_color_and_sanctum) {
+    void draw_vignette_overlay(float strength) const {
+        if (!vignette_prog || !blit_vbo || strength <= 0.01f) return;
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glUseProgram(vignette_prog);
+        glUniform1f(loc_vig_strength, strength);
+        glBindBuffer(GL_ARRAY_BUFFER, blit_vbo);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glDisableVertexAttribArray(0);
+        glDisable(GL_BLEND);
+    }
+
+    // Render 3D Sanctum (if startup), 6DoF Link arms/hands/equipped item, pointer laser, and optional comfort vignette.
+    void render_vr_overlay(int eye, bool draw_sanctum) {
         if (!lit_prog || eye < 0 || eye > 1) return;
         const int w = eye_swapchains[eye].width;
         const int h = eye_swapchains[eye].height;
@@ -684,44 +357,119 @@ struct QuestXR::Impl {
         glDisable(GL_CULL_FACE);
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
-        if (clear_color_and_sanctum) {
-            glClearColor(0.04f, 0.05f, 0.11f, 1.0f);  // Deep Hyrule twilight sky
+        if (draw_sanctum) {
+            glClearColor(0.04f, 0.05f, 0.11f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         } else {
             glClear(GL_DEPTH_BUFFER_BIT);
         }
 
-        const Mat4 view = mat4_view_from_pose(views[eye].pose);
-        const Mat4 proj = mat4_proj_from_fov(views[eye].fov, 0.04f, 40.0f);
+        const XrPosef& ep = views[eye].pose;
+        const XrFovf& ef = views[eye].fov;
+        const Mat4 view = mat4_view_from_quat_pos(ep.orientation.x, ep.orientation.y, ep.orientation.z, ep.orientation.w,
+                                                  ep.position.x, ep.position.y, ep.position.z);
+        const Mat4 proj = mat4_proj_from_fov(ef.angleLeft, ef.angleRight, ef.angleUp, ef.angleDown, 0.04f, 40.0f);
         const Mat4 vp = mat4_mul(proj, view);
         const float t = static_cast<float>(frame_counter) * 0.08f;
         const float flicker = 0.88f + 0.12f * std::sin(t) * std::cos(t * 1.7f);
 
+        const VrState& vr = VrState::get();
         glUseProgram(lit_prog);
-        if (clear_color_and_sanctum) {
-            // Rotate sanctum to match recentered screen yaw so the Triforce wall stays behind the floating screen
-            const float c = std::cos(screen_yaw_rad), s = std::sin(screen_yaw_rad);
-            Mat4 sanctum_model{};
-            sanctum_model.m[0] = c;
-            sanctum_model.m[2] = -s;
-            sanctum_model.m[8] = s;
-            sanctum_model.m[10] = c;
-            draw_mesh(sanctum_vbo, sanctum_count, vp, sanctum_model, flicker);
+        if (draw_sanctum) {
+            draw_mesh(sanctum_vbo, sanctum_count, vp, mat4_yaw_y(screen_yaw_rad), flicker);
         }
 
         for (int hand = 0; hand < 2; ++hand) {
             if (!hand_valid[hand]) continue;
-            const Mat4 model = mat4_from_pose(hand_poses[hand]);
+            const XrPosef& hp = hand_poses[hand];
+            const Mat4 model = mat4_from_quat_pos(hp.orientation.x, hp.orientation.y, hp.orientation.z, hp.orientation.w,
+                                                  hp.position.x, hp.position.y, hp.position.z);
             draw_mesh(hand_vbo[hand], hand_count[hand], vp, model, flicker);
+            if (hand == 1) {
+                const int idx = static_cast<int>(vr.equipped_item);
+                if (idx > 0 && idx < 9 && item_vbo[idx]) {
+                    draw_mesh(item_vbo[idx], item_count[idx], vp, model, flicker);
+                }
+                if (draw_sanctum && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
+                    draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
+                }
+            }
         }
 
         glDisableVertexAttribArray(0);
         glDisableVertexAttribArray(1);
         glDisableVertexAttribArray(2);
+
+        if (!draw_sanctum && vr.comfort.comfort_vignette && move_intensity > 0.15f) {
+            draw_vignette_overlay(std::clamp(move_intensity * 0.75f, 0.0f, 0.75f));
+        }
+
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glUseProgram(0);
         glDisable(GL_DEPTH_TEST);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    // Update native VR menu interaction: direct physical finger-touch OR laser-pointer raycast onto the floating screen.
+    void update_menu_pointer(bool in_menu, float right_trigger) {
+        VrState& vr = VrState::get();
+        vr.menu_pointer = {};
+        if (!in_menu || (!hand_valid[0] && !hand_valid[1])) {
+            prev_menu_ptr_pressed = false;
+            return;
+        }
+        const float dist = 1.95f;
+        const float sy = std::sin(screen_yaw_rad), cy = std::cos(screen_yaw_rad);
+        const float quad_w = 2.05f, quad_h = 1.15f;
+        // Quad center & basis in LOCAL space
+        const float qcx = -dist * sy, qcy = 0.05f, qcz = -dist * cy;
+        const float rx_axis = cy, rz_axis = -sy;     // Quad +Right
+        const float nx = sy, nz = cy;                // Quad normal pointing back toward player
+
+        auto eval_uv = [&](float hx, float hy, float hz, float& u, float& v) -> bool {
+            const float dx = hx - qcx, dy = hy - qcy, dz = hz - qcz;
+            const float local_x = dx * rx_axis + dz * rz_axis;
+            u = local_x / quad_w + 0.5f;
+            v = 0.5f - dy / quad_h;
+            return u >= 0.0f && u <= 1.0f && v >= 0.0f && v <= 1.0f;
+        };
+
+        // 1. Check direct fingertip touch on either hand (within 6cm of the floating quad plane)
+        for (int hand = 1; hand >= 0; --hand) {
+            if (!hand_valid[hand]) continue;
+            const XrVector3f& p = hand_poses[hand].position;
+            const float plane_d = (p.x - qcx) * nx + (p.z - qcz) * nz;
+            float u = 0.5f, v = 0.5f;
+            if (std::fabs(plane_d) < 0.06f && eval_uv(p.x, p.y, p.z, u, v)) {
+                vr.menu_pointer = {true, true, true, u, v};
+                if (!prev_menu_ptr_pressed) cb_haptics(this, hand == 0 ? 0.30f : 0.0f, hand == 1 ? 0.30f : 0.0f, 0.03f);
+                prev_menu_ptr_pressed = true;
+                return;
+            }
+        }
+
+        // 2. Fallback: right-hand laser pointer raycast onto the floating screen
+        if (hand_valid[1]) {
+            const XrVector3f& o = hand_poses[1].position;
+            float fx = 0.0f, fy = 0.0f, fz = -1.0f;
+            quat_forward(hand_poses[1].orientation, fx, fy, fz);
+            const float denom = fx * nx + fz * nz;
+            if (std::fabs(denom) > 1e-4f) {
+                const float t = ((qcx - o.x) * nx + (qcz - o.z) * nz) / denom;
+                if (t > 0.05f && t < 5.0f) {
+                    const float hx = o.x + fx * t, hy = o.y + fy * t, hz = o.z + fz * t;
+                    float u = 0.5f, v = 0.5f;
+                    if (eval_uv(hx, hy, hz, u, v)) {
+                        const bool clicked = right_trigger > 0.60f;
+                        vr.menu_pointer = {true, clicked, false, u, v};
+                        if (clicked && !prev_menu_ptr_pressed) cb_haptics(this, 0.0f, 0.22f, 0.025f);
+                        prev_menu_ptr_pressed = clicked;
+                        return;
+                    }
+                }
+            }
+        }
+        prev_menu_ptr_pressed = false;
     }
 
     bool setup_actions() {
@@ -733,9 +481,9 @@ struct QuestXR::Impl {
         xrStringToPath(xr_instance, "/user/hand/left", &hand_paths[0]);
         xrStringToPath(xr_instance, "/user/hand/right", &hand_paths[1]);
 
-        auto make_act = [&](XrActionType type, const char* name, const char* label, XrAction& out, bool both_hands = false) -> bool {
+        auto make_act = [&](XrActionType type, const char* name, const char* label, XrAction& out, bool both = false) -> bool {
             XrActionCreateInfo ci{XR_TYPE_ACTION_CREATE_INFO, nullptr, {}, type,
-                                  both_hands ? 2u : 0u, both_hands ? hand_paths : nullptr, {}};
+                                  both ? 2u : 0u, both ? hand_paths : nullptr, {}};
             std::strncpy(ci.actionName, name, XR_MAX_ACTION_NAME_SIZE - 1);
             std::strncpy(ci.localizedActionName, label, XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
             return XR_SUCCEEDED(xrCreateAction(action_set, &ci, &out));
@@ -763,9 +511,7 @@ struct QuestXR::Impl {
         std::vector<XrActionSuggestedBinding> bindings;
         auto bind = [&](XrAction act, const char* path_str) {
             XrPath p = XR_NULL_PATH;
-            if (XR_SUCCEEDED(xrStringToPath(xr_instance, path_str, &p))) {
-                bindings.push_back({act, p});
-            }
+            if (XR_SUCCEEDED(xrStringToPath(xr_instance, path_str, &p))) bindings.push_back({act, p});
         };
 
         bind(act_left_stick, "/user/hand/left/input/thumbstick");
@@ -804,15 +550,14 @@ struct QuestXR::Impl {
 
     static uint32_t cb_begin_eye(void* user, int eye, int* w, int* h) {
         auto* self = static_cast<Impl*>(user);
-        if (eye < 0 || eye > 1) return 0;
-        return self->acquire_swapchain(self->eye_swapchains[eye], w, h);
+        return (eye == 0 || eye == 1) ? self->acquire_swapchain(self->eye_swapchains[eye], w, h) : 0;
     }
     static void cb_end_eye(void* user, int eye) {
         auto* self = static_cast<Impl*>(user);
-        if (eye < 0 || eye > 1) return;
-        // In First-Person VR gameplay, render Link's tracked 6DoF arms/hands/sword/shield right in front of the player.
-        if (VrState::get().mode == VrCameraMode::kFirstPerson) {
-            self->render_link_hands(eye, false);
+        if (eye != 0 && eye != 1) return;
+        const VrState& vr = VrState::get();
+        if (vr.mode == VrCameraMode::kFirstPerson || vr.comfort.comfort_vignette) {
+            self->render_vr_overlay(eye, false);
         }
         self->release_swapchain(self->eye_swapchains[eye]);
     }
@@ -855,8 +600,7 @@ bool QuestXR::start(std::string& error) {
 #if defined(__ANDROID__)
     PFN_xrInitializeLoaderKHR init_loader = nullptr;
     if (XR_SUCCEEDED(xrGetInstanceProcAddr(XR_NULL_HANDLE, "xrInitializeLoaderKHR",
-                                           reinterpret_cast<PFN_xrVoidFunction*>(&init_loader))) &&
-        init_loader) {
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&init_loader))) && init_loader) {
         JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
         JavaVM* vm = nullptr;
         if (env) env->GetJavaVM(&vm);
@@ -867,18 +611,47 @@ bool QuestXR::start(std::string& error) {
     }
 #endif
 
+    // Probe supported Quest 3 performance/foveation/refresh/color extensions gracefully.
+    uint32_t ext_count = 0;
+    xrEnumerateInstanceExtensionProperties(nullptr, 0, &ext_count, nullptr);
+    std::vector<XrExtensionProperties> avail(ext_count, {XR_TYPE_EXTENSION_PROPERTIES, nullptr, {}, 0});
+    if (ext_count > 0) xrEnumerateInstanceExtensionProperties(nullptr, ext_count, &ext_count, avail.data());
+    auto has_ext = [&](const char* name) {
+        for (const auto& e : avail) {
+            if (std::strcmp(e.extensionName, name) == 0) return true;
+        }
+        return false;
+    };
+
     std::vector<const char*> extensions;
     extensions.push_back(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
 #if defined(__ANDROID__)
     extensions.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
 #endif
+    if (has_ext(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME)) {
+        extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+        d->ext_perf = true;
+    }
+    if (has_ext(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
+        extensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
+        d->ext_refresh = true;
+    }
+    if (has_ext(XR_FB_FOVEATION_EXTENSION_NAME) && has_ext(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME)) {
+        extensions.push_back(XR_FB_FOVEATION_EXTENSION_NAME);
+        extensions.push_back(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
+        d->ext_foveation = true;
+    }
+    if (has_ext(XR_FB_COLOR_SPACE_EXTENSION_NAME)) {
+        extensions.push_back(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+        d->ext_color_space = true;
+    }
 
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, {}, 0, nullptr,
                              static_cast<uint32_t>(extensions.size()), extensions.data()};
     std::strcpy(ici.applicationInfo.applicationName, "Dungeons of Infinity VR");
-    ici.applicationInfo.applicationVersion = 1;
+    ici.applicationInfo.applicationVersion = 2;
     std::strcpy(ici.applicationInfo.engineName, "BeyondVR");
-    ici.applicationInfo.engineVersion = 1;
+    ici.applicationInfo.engineVersion = 2;
     ici.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
 #if defined(__ANDROID__)
@@ -912,8 +685,7 @@ bool QuestXR::start(std::string& error) {
 
     PFN_xrGetOpenGLESGraphicsRequirementsKHR get_reqs = nullptr;
     if (XR_SUCCEEDED(xrGetInstanceProcAddr(d->xr_instance, "xrGetOpenGLESGraphicsRequirementsKHR",
-                                           reinterpret_cast<PFN_xrVoidFunction*>(&get_reqs))) &&
-        get_reqs) {
+                                           reinterpret_cast<PFN_xrVoidFunction*>(&get_reqs))) && get_reqs) {
         XrGraphicsRequirementsOpenGLESKHR reqs{XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR, nullptr, 0, 0};
         get_reqs(d->xr_instance, d->system_id, &reqs);
     }
@@ -969,6 +741,7 @@ bool QuestXR::start(std::string& error) {
         return false;
     }
 
+    d->apply_quest_optimizations();
     d->setup_actions();
 
     d->blit_prog = make_blit_program();
@@ -978,19 +751,31 @@ bool QuestXR::start(std::string& error) {
     glBufferData(GL_ARRAY_BUFFER, sizeof(kQuad), kQuad, GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
+    d->vignette_prog = make_vignette_program();
+    if (d->vignette_prog) d->loc_vig_strength = glGetUniformLocation(d->vignette_prog, "u_strength");
+
     d->lit_prog = make_lit3d_program();
     if (d->lit_prog) {
         d->loc_mvp = glGetUniformLocation(d->lit_prog, "u_mvp");
         d->loc_model = glGetUniformLocation(d->lit_prog, "u_model");
         d->loc_flicker = glGetUniformLocation(d->lit_prog, "u_flicker");
     }
-    const std::vector<VrVertex> sanctum = build_sanctum_mesh();
+
+    const auto sanctum = build_sanctum_mesh();
     d->sanctum_vbo = upload_mesh(sanctum);
     d->sanctum_count = static_cast<GLsizei>(sanctum.size());
+    const auto laser = build_laser_mesh();
+    d->laser_vbo = upload_mesh(laser);
+    d->laser_count = static_cast<GLsizei>(laser.size());
     for (int hand = 0; hand < 2; ++hand) {
-        const std::vector<VrVertex> hm = build_link_hand_mesh(hand == 1);
+        const auto hm = build_link_hand_mesh(hand == 1);
         d->hand_vbo[hand] = upload_mesh(hm);
         d->hand_count[hand] = static_cast<GLsizei>(hm.size());
+    }
+    for (int i = 1; i < 9; ++i) {
+        const auto im = build_item_mesh(static_cast<VrEquippedItem>(i));
+        d->item_vbo[i] = upload_mesh(im);
+        d->item_count[i] = static_cast<GLsizei>(im.size());
     }
 
     impl_ = d;
@@ -1014,15 +799,27 @@ void QuestXR::stop() {
     vr.should_render = false;
     vr.callbacks = {};
     vr.input = {};
+    vr.menu_pointer = {};
 
     if (impl_->sanctum_vbo) glDeleteBuffers(1, &impl_->sanctum_vbo);
+    if (impl_->laser_vbo) glDeleteBuffers(1, &impl_->laser_vbo);
     for (int hand = 0; hand < 2; ++hand) {
         if (impl_->hand_vbo[hand]) glDeleteBuffers(1, &impl_->hand_vbo[hand]);
         if (impl_->hand_spaces[hand] != XR_NULL_HANDLE) xrDestroySpace(impl_->hand_spaces[hand]);
     }
+    for (int i = 1; i < 9; ++i) {
+        if (impl_->item_vbo[i]) glDeleteBuffers(1, &impl_->item_vbo[i]);
+    }
     if (impl_->lit_prog) glDeleteProgram(impl_->lit_prog);
+    if (impl_->vignette_prog) glDeleteProgram(impl_->vignette_prog);
     if (impl_->blit_vbo) glDeleteBuffers(1, &impl_->blit_vbo);
     if (impl_->blit_prog) glDeleteProgram(impl_->blit_prog);
+    if (impl_->foveation_profile != XR_NULL_HANDLE) {
+        PFN_xrDestroyFoveationProfileFB destroy_fov = nullptr;
+        xrGetInstanceProcAddr(impl_->xr_instance, "xrDestroyFoveationProfileFB",
+                              reinterpret_cast<PFN_xrVoidFunction*>(&destroy_fov));
+        if (destroy_fov) destroy_fov(impl_->foveation_profile);
+    }
     impl_->destroy_swapchain(impl_->eye_swapchains[0]);
     impl_->destroy_swapchain(impl_->eye_swapchains[1]);
     impl_->destroy_swapchain(impl_->hud_swapchain);
@@ -1086,10 +883,11 @@ void QuestXR::begin_frame() {
         impl_->views[1] = {XR_TYPE_VIEW, nullptr, {{0, 0, 0, 1}, {0, 0, 0}}, {}};
         if (XR_SUCCEEDED(xrLocateViews(impl_->session, &vli, &vs, 2, &count, impl_->views)) && count == 2) {
             float raw_yaw = 0.0f, raw_pitch = 0.0f, raw_roll = 0.0f;
-            quat_to_camera_angles(impl_->views[0].pose.orientation, raw_yaw, raw_pitch, raw_roll);
+            const XrQuaternionf& q = impl_->views[0].pose.orientation;
+            quat_to_camera_angles(q.x, q.y, q.z, q.w, raw_yaw, raw_pitch, raw_roll);
             impl_->last_raw_yaw_deg = raw_yaw;
             if (!impl_->screen_yaw_init) {
-                impl_->screen_yaw_rad = -raw_yaw * (kPi / 180.0f);
+                impl_->screen_yaw_rad = -raw_yaw * kDegToRad;
                 impl_->screen_yaw_init = true;
             }
             const float mid_x = 0.5f * (impl_->views[0].pose.position.x + impl_->views[1].pose.position.x);
@@ -1102,9 +900,8 @@ void QuestXR::begin_frame() {
                 impl_->origin_init = true;
             }
             const float total_yaw = wrap_angle_deg((raw_yaw - vr.base_yaw_deg) + vr.snap_yaw_deg);
-            const float frame_yaw_rad = (vr.snap_yaw_deg - vr.base_yaw_deg) * (kPi / 180.0f);
-            const float cf = std::cos(frame_yaw_rad);
-            const float sf = std::sin(frame_yaw_rad);
+            const float frame_yaw_rad = (vr.snap_yaw_deg - vr.base_yaw_deg) * kDegToRad;
+            const float cf = std::cos(frame_yaw_rad), sf = std::sin(frame_yaw_rad);
 
             for (int eye = 0; eye < 2; ++eye) {
                 const XrView& xv = impl_->views[eye];
@@ -1112,7 +909,6 @@ void QuestXR::begin_frame() {
                 out.pos_x = xv.pose.position.x;
                 out.pos_y = xv.pose.position.y;
                 out.pos_z = xv.pose.position.z;
-                // Full 6DoF per-eye offset in meters (head translation + true 3D IPD), rotated into Hyrule world axes.
                 const float rx = xv.pose.position.x - impl_->origin_x;
                 const float ry = xv.pose.position.y - impl_->origin_y;
                 const float rz = xv.pose.position.z - impl_->origin_z;
@@ -1127,21 +923,16 @@ void QuestXR::begin_frame() {
                 out.height = impl_->eye_swapchains[eye].height;
             }
         }
+    }
 
-        // Locate both Quest Touch Plus controllers in LOCAL space for 6DoF Link arms & hands.
-        for (int hand = 0; hand < 2; ++hand) {
-            impl_->hand_valid[hand] = false;
-            if (impl_->hand_spaces[hand] == XR_NULL_HANDLE) continue;
-            XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION, nullptr, 0, {{0, 0, 0, 1}, {0, 0, 0}}};
-            if (XR_SUCCEEDED(xrLocateSpace(impl_->hand_spaces[hand], impl_->local_space,
-                                           impl_->frame_state.predictedDisplayTime, &loc))) {
-                const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-                if ((loc.locationFlags & need) == need) {
-                    impl_->hand_poses[hand] = loc.pose;
-                    impl_->hand_valid[hand] = true;
-                }
-            }
+    // Contextual damage & low-health heartbeat haptics
+    if (vr.player_hearts >= 0) {
+        if (impl_->last_hearts > 0 && vr.player_hearts < impl_->last_hearts) {
+            apply_haptics(0.75f, 0.75f, 0.14f);  // Dual-hand damage thump
+        } else if (vr.player_hearts > 0 && vr.player_hearts <= 2 && (impl_->frame_counter % 75u) == 0u) {
+            apply_haptics(0.28f, 0.0f, 0.06f);   // Subtle low-health left-hand heartbeat
         }
+        impl_->last_hearts = vr.player_hearts;
     }
 
     poll_input();
@@ -1154,6 +945,26 @@ void QuestXR::poll_input() {
     XrActiveActionSet aas{impl_->action_set, XR_NULL_PATH};
     XrActionsSyncInfo asi{XR_TYPE_ACTIONS_SYNC_INFO, nullptr, 1, &aas};
     if (XR_FAILED(xrSyncActions(impl_->session, &asi))) return;
+
+    // Locate both Touch Plus controllers AFTER xrSyncActions() so 6DoF poses stay live every frame.
+    if (impl_->frame_state.predictedDisplayTime > 0) {
+        for (int hand = 0; hand < 2; ++hand) {
+            impl_->hand_valid[hand] = false;
+            if (impl_->hand_spaces[hand] == XR_NULL_HANDLE || impl_->act_hand_pose == XR_NULL_HANDLE) continue;
+            XrActionStateGetInfo pgi{XR_TYPE_ACTION_STATE_GET_INFO, nullptr, impl_->act_hand_pose, impl_->hand_paths[hand]};
+            XrActionStatePose pst{XR_TYPE_ACTION_STATE_POSE, nullptr, XR_FALSE};
+            if (XR_FAILED(xrGetActionStatePose(impl_->session, &pgi, &pst)) || !pst.isActive) continue;
+            XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION, nullptr, 0, {{0, 0, 0, 1}, {0, 0, 0}}};
+            if (XR_SUCCEEDED(xrLocateSpace(impl_->hand_spaces[hand], impl_->local_space,
+                                           impl_->frame_state.predictedDisplayTime, &loc))) {
+                const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+                if ((loc.locationFlags & need) == need) {
+                    impl_->hand_poses[hand] = loc.pose;
+                    impl_->hand_valid[hand] = true;
+                }
+            }
+        }
+    }
 
     auto read_bool = [&](XrAction act) -> bool {
         XrActionStateGetInfo gi{XR_TYPE_ACTION_STATE_GET_INFO, nullptr, act, XR_NULL_PATH};
@@ -1186,86 +997,194 @@ void QuestXR::poll_input() {
     const float grip_l = read_float(impl_->act_grip_l);
     const float grip_r = read_float(impl_->act_grip_r);
 
-    // Right-stick horizontal snap-turning (30-degree steps) for VR comfort.
-    if (impl_->snap_armed) {
-        if (in.right_x > kSnapTurnThreshold) {
-            vr.snap_yaw_deg = wrap_angle_deg(vr.snap_yaw_deg + kSnapTurnStepDeg);
-            impl_->snap_armed = false;
-        } else if (in.right_x < -kSnapTurnThreshold) {
-            vr.snap_yaw_deg = wrap_angle_deg(vr.snap_yaw_deg - kSnapTurnStepDeg);
-            impl_->snap_armed = false;
+    // Optional hand-directed movement: rotate Left Stick vector by left-hand yaw relative to head yaw.
+    if (vr.comfort.hand_directed_move && impl_->has_world_frame && impl_->hand_valid[0]) {
+        float hy = 0.0f, hp = 0.0f, hr = 0.0f;
+        const XrQuaternionf& hq = impl_->hand_poses[0].orientation;
+        quat_to_camera_angles(hq.x, hq.y, hq.z, hq.w, hy, hp, hr);
+        const float delta = (hy - impl_->last_raw_yaw_deg) * kDegToRad;
+        const float c = std::cos(delta), s = std::sin(delta);
+        const float lx = in.left_x, ly = in.left_y;
+        in.left_x = lx * c - ly * s;
+        in.left_y = lx * s + ly * c;
+    }
+    impl_->move_intensity = std::clamp(std::hypot(in.left_x, in.left_y), 0.0f, 1.0f);
+
+    // Native VR menu direct-touch & laser-pointer interaction when in menus/title screen.
+    impl_->update_menu_pointer(!impl_->has_world_frame, in.right_trigger);
+
+    // Turning: snap-turn (30° or 45°) or smooth-turn on Right Stick.
+    if (vr.comfort.smooth_turn) {
+        if (std::fabs(in.right_x) > 0.18f) {
+            vr.snap_yaw_deg = wrap_angle_deg(vr.snap_yaw_deg + in.right_x * 2.2f);
         }
-    } else if (std::fabs(in.right_x) < kSnapTurnReset) {
-        impl_->snap_armed = true;
+    } else {
+        if (impl_->snap_armed) {
+            if (in.right_x > kSnapTurnThreshold) {
+                vr.snap_yaw_deg = wrap_angle_deg(vr.snap_yaw_deg + vr.comfort.snap_turn_deg);
+                impl_->snap_armed = false;
+            } else if (in.right_x < -kSnapTurnThreshold) {
+                vr.snap_yaw_deg = wrap_angle_deg(vr.snap_yaw_deg - vr.comfort.snap_turn_deg);
+                impl_->snap_armed = false;
+            }
+        } else if (std::fabs(in.right_x) < kSnapTurnReset) {
+            impl_->snap_armed = true;
+        }
     }
 
-    // Right-stick click toggles First-Person VR <-> Directly-Behind-Link Third-Person VR.
-    const bool rstick_click = read_bool(impl_->act_stick_r_click);
-    if (rstick_click && !impl_->prev_rstick_click) {
-        vr.mode = (vr.mode == VrCameraMode::kBehindLink) ? VrCameraMode::kFirstPerson : VrCameraMode::kBehindLink;
-        apply_haptics(0.0f, 0.35f, 0.06f);
-    }
-    impl_->prev_rstick_click = rstick_click;
-
-    // Left-stick click recenters HMD yaw, 6DoF room-scale origin, and floating screen directly ahead.
     const bool lstick_click = read_bool(impl_->act_stick_l_click);
-    if (lstick_click && !impl_->prev_lstick_click) {
-        vr.base_yaw_deg = impl_->last_raw_yaw_deg;
-        vr.snap_yaw_deg = 0.0f;
-        impl_->screen_yaw_rad = -impl_->last_raw_yaw_deg * (kPi / 180.0f);
-        impl_->origin_x = 0.5f * (impl_->views[0].pose.position.x + impl_->views[1].pose.position.x);
-        impl_->origin_y = 0.5f * (impl_->views[0].pose.position.y + impl_->views[1].pose.position.y);
-        impl_->origin_z = 0.5f * (impl_->views[0].pose.position.z + impl_->views[1].pose.position.z);
-        impl_->origin_init = true;
-        apply_haptics(0.35f, 0.0f, 0.06f);
+    const bool rstick_click = read_bool(impl_->act_stick_r_click);
+    const bool both_sticks = lstick_click && rstick_click;
+
+    // Click both thumbsticks together: cycle comfort vignette & quick-toggle turn mode (30° -> 45° -> Smooth).
+    if (both_sticks && !impl_->prev_both_sticks) {
+        if (!vr.comfort.smooth_turn && vr.comfort.snap_turn_deg < 40.0f) {
+            vr.comfort.snap_turn_deg = 45.0f;
+            vr.comfort.comfort_vignette = true;
+        } else if (!vr.comfort.smooth_turn) {
+            vr.comfort.smooth_turn = true;
+            vr.comfort.comfort_vignette = false;
+        } else {
+            vr.comfort.smooth_turn = false;
+            vr.comfort.snap_turn_deg = 30.0f;
+            vr.comfort.comfort_vignette = false;
+        }
+        apply_haptics(0.45f, 0.45f, 0.08f);
+    } else {
+        // Right-stick click alone: toggle First-Person VR <-> Directly-Behind-Link 3P VR.
+        if (rstick_click && !impl_->prev_rstick_click && !lstick_click) {
+            vr.mode = (vr.mode == VrCameraMode::kBehindLink) ? VrCameraMode::kFirstPerson : VrCameraMode::kBehindLink;
+            apply_haptics(0.0f, 0.35f, 0.06f);
+        }
+        // Left-stick click alone: recenter HMD yaw, 6DoF seated/standing origin, and floating screen.
+        if (lstick_click && !impl_->prev_lstick_click && !rstick_click) {
+            vr.base_yaw_deg = impl_->last_raw_yaw_deg;
+            vr.snap_yaw_deg = 0.0f;
+            impl_->screen_yaw_rad = -impl_->last_raw_yaw_deg * kDegToRad;
+            impl_->origin_x = 0.5f * (impl_->views[0].pose.position.x + impl_->views[1].pose.position.x);
+            impl_->origin_y = 0.5f * (impl_->views[0].pose.position.y + impl_->views[1].pose.position.y);
+            impl_->origin_z = 0.5f * (impl_->views[0].pose.position.z + impl_->views[1].pose.position.z);
+            impl_->origin_init = true;
+            apply_haptics(0.35f, 0.0f, 0.06f);
+        }
     }
+    impl_->prev_both_sticks = both_sticks;
+    impl_->prev_rstick_click = rstick_click;
     impl_->prev_lstick_click = lstick_click;
 
     uint32_t mask = 0;
-    // GameMaker/engine convention (controller_kinds.h): gp_face1=B (back), gp_face2=A (confirm), gp_face3=X, gp_face4=Y
-    if (read_bool(impl_->act_b)) mask |= (1u << 0);        // gp_face1 (B)
-    if (read_bool(impl_->act_a)) mask |= (1u << 1);        // gp_face2 (A)
-    if (read_bool(impl_->act_x)) mask |= (1u << 2);        // gp_face3 (X)
-    if (read_bool(impl_->act_y)) mask |= (1u << 3);        // gp_face4 (Y)
+    if (read_bool(impl_->act_b)) mask |= (1u << 0);        // gp_face1 (B = Sword / Back)
+    if (read_bool(impl_->act_a)) mask |= (1u << 1);        // gp_face2 (A = Confirm / Interact)
+    if (read_bool(impl_->act_x)) mask |= (1u << 2);        // gp_face3 (X = Use Item)
+    if (read_bool(impl_->act_y)) mask |= (1u << 3);        // gp_face4 (Y = Map)
     if (grip_l > 0.5f) mask |= (1u << 4);                  // gp_shoulderl (L)
     if (grip_r > 0.5f) mask |= (1u << 5);                  // gp_shoulderr (R)
-    if (in.left_trigger > 0.5f) mask |= (1u << 6);         // gp_shoulderlb (ZL)
-    if (in.right_trigger > 0.5f) mask |= (1u << 7);        // gp_shoulderrb (ZR)
+    if (in.left_trigger > 0.5f) mask |= (1u << 6);         // gp_shoulderlb (ZL = Lock-on / Shield)
+    if (in.right_trigger > 0.5f) mask |= (1u << 7);        // gp_shoulderrb (ZR = Strafe)
     if (read_bool(impl_->act_menu)) mask |= (1u << 9);     // gp_start (Menu)
     if (in.left_y < -0.6f) mask |= (1u << 12);             // gp_padu
     if (in.left_y > 0.6f) mask |= (1u << 13);              // gp_padd
     if (in.left_x < -0.6f) mask |= (1u << 14);             // gp_padl
     if (in.left_x > 0.6f) mask |= (1u << 15);              // gp_padr
 
-    // 6DoF physical sword swing (right Touch Plus hand) during active 3D gameplay.
-    if (impl_->swing_cooldown_frames > 0) --impl_->swing_cooldown_frames;
-    if (impl_->swing_hold_frames > 0) {
-        --impl_->swing_hold_frames;
-        mask |= (1u << 0);  // gp_face1 (B = Sword)
-    }
-    if (impl_->has_world_frame && impl_->hand_valid[1]) {
-        const XrVector3f cur = impl_->hand_poses[1].position;
+    // --- Real-World 6DoF Item Motion Controls (Active Only in 3D Gameplay) ---
+    if (impl_->sword_cooldown_frames > 0) --impl_->sword_cooldown_frames;
+    if (impl_->item_cooldown_frames > 0) --impl_->item_cooldown_frames;
+    if (impl_->sword_hold_frames > 0) { --impl_->sword_hold_frames; mask |= (1u << 0); }
+    if (impl_->item_hold_frames > 0) { --impl_->item_hold_frames; mask |= (1u << 2); }
+
+    if (vr.comfort.motion_controls && impl_->has_world_frame && impl_->hand_valid[1]) {
+        const XrVector3f& rp = impl_->hand_poses[1].position;
+        const XrVector3f& hp = impl_->views[0].pose.position;
         const XrTime now = impl_->frame_state.predictedDisplayTime;
-        if (impl_->prev_right_hand_valid && now > impl_->prev_hand_time) {
+        float vx = 0.0f, vy = 0.0f, vz = 0.0f, speed = 0.0f;
+        if (impl_->prev_right_valid && now > impl_->prev_hand_time) {
             const float dt = static_cast<float>(now - impl_->prev_hand_time) * 1e-9f;
             if (dt > 0.002f && dt < 0.15f) {
-                const float dx = cur.x - impl_->prev_right_hand_pos.x;
-                const float dy = cur.y - impl_->prev_right_hand_pos.y;
-                const float dz = cur.z - impl_->prev_right_hand_pos.z;
-                const float speed = std::sqrt(dx * dx + dy * dy + dz * dz) / dt;
-                if (speed > 1.75f && impl_->swing_cooldown_frames == 0) {
-                    mask |= (1u << 0);  // gp_face1 (B = Sword)
-                    impl_->swing_hold_frames = 5;
-                    impl_->swing_cooldown_frames = 18;
-                    apply_haptics(0.0f, 0.55f, 0.065f);
-                }
+                vx = (rp.x - impl_->prev_right_pos.x) / dt;
+                vy = (rp.y - impl_->prev_right_pos.y) / dt;
+                vz = (rp.z - impl_->prev_right_pos.z) / dt;
+                speed = std::sqrt(vx * vx + vy * vy + vz * vz);
             }
         }
-        impl_->prev_right_hand_pos = cur;
+        impl_->prev_right_pos = rp;
         impl_->prev_hand_time = now;
-        impl_->prev_right_hand_valid = true;
+        impl_->prev_right_valid = true;
+
+        // 1. Two-Handed Archer Bow Draw: hold Left Grip (bow) + pull Right Hand back while holding Right Trigger
+        if (impl_->hand_valid[0] && grip_l > 0.5f && in.right_trigger > 0.5f) {
+            const XrVector3f& lp = impl_->hand_poses[0].position;
+            const float draw = std::sqrt((rp.x - lp.x) * (rp.x - lp.x) + (rp.y - lp.y) * (rp.y - lp.y) + (rp.z - lp.z) * (rp.z - lp.z));
+            if (draw > 0.30f) {
+                impl_->bow_drawing = true;
+                const int step = static_cast<int>((draw - 0.30f) / 0.06f);
+                if (step > impl_->bow_tick_step) {
+                    impl_->bow_tick_step = step;
+                    apply_haptics(0.18f, 0.25f, 0.025f);  // Bowstring tension tick
+                }
+            }
+        } else if (impl_->bow_drawing) {
+            impl_->bow_drawing = false;
+            impl_->bow_tick_step = 0;
+            if (impl_->item_cooldown_frames == 0) {
+                mask |= (1u << 2);  // Fire arrow (X = Use Item)
+                impl_->item_hold_frames = 5;
+                impl_->item_cooldown_frames = 18;
+                apply_haptics(0.25f, 0.50f, 0.06f);
+            }
+        }
+
+        // 2. Bomb Grenade Throw / Boomerang Flick: hold Right Grip to prime, throw & release to toss
+        if (grip_r > 0.5f) {
+            if (!impl_->bomb_primed && (impl_->frame_counter % 20u) == 0u) apply_haptics(0.0f, 0.14f, 0.02f);
+            impl_->bomb_primed = true;
+        } else if (impl_->bomb_primed) {
+            impl_->bomb_primed = false;
+            if (speed > 1.35f && impl_->item_cooldown_frames == 0) {
+                mask |= (1u << 2);  // Toss bomb / boomerang (X = Use Item)
+                impl_->item_hold_frames = 5;
+                impl_->item_cooldown_frames = 20;
+                apply_haptics(0.0f, 0.45f, 0.055f);
+            }
+        }
+
+        // 3. Potion / Food Drink: bring hand within 22cm of mouth/headset while gripping
+        const float dist_to_mouth = std::sqrt((rp.x - hp.x) * (rp.x - hp.x) + (rp.y - (hp.y - 0.10f)) * (rp.y - (hp.y - 0.10f)) + (rp.z - hp.z) * (rp.z - hp.z));
+        if (grip_r > 0.5f && dist_to_mouth < 0.22f && impl_->item_cooldown_frames == 0) {
+            mask |= (1u << 2);
+            impl_->item_hold_frames = 5;
+            impl_->item_cooldown_frames = 35;
+            apply_haptics(0.0f, 0.30f, 0.09f);
+        }
+
+        // 4. Overhead Hammer Slam: strong downward velocity while holding Right Trigger
+        if (in.right_trigger > 0.5f && vy < -1.85f && impl_->item_cooldown_frames == 0) {
+            mask |= (1u << 2);
+            impl_->item_hold_frames = 5;
+            impl_->item_cooldown_frames = 22;
+            apply_haptics(0.35f, 0.70f, 0.09f);
+        }
+
+        // 5. Physical Sword Slash: brisk right-hand swing (when not holding grip/trigger for bow or bomb)
+        if (!impl_->bow_drawing && grip_r < 0.5f && speed > 1.75f && impl_->sword_cooldown_frames == 0) {
+            mask |= (1u << 0);  // B = Sword
+            impl_->sword_hold_frames = 5;
+            impl_->sword_cooldown_frames = 18;
+            apply_haptics(0.0f, 0.55f, 0.065f);
+        }
+
+        // 6. Hylian Shield Raise (Left Hand): raise left forearm in front of chest/head to guard / lock-on (ZL)
+        if (impl_->hand_valid[0]) {
+            const XrVector3f& lp = impl_->hand_poses[0].position;
+            const float horiz = std::hypot(lp.x - hp.x, lp.z - hp.z);
+            if (lp.y > hp.y - 0.32f && horiz < 0.52f && !impl_->bow_drawing) {
+                mask |= (1u << 6);  // ZL = Lock-on / Guard
+            }
+        }
     } else {
-        impl_->prev_right_hand_valid = false;
+        impl_->prev_right_valid = false;
+        impl_->bow_drawing = false;
+        impl_->bomb_primed = false;
     }
 
     in.buttons = mask;
@@ -1278,7 +1197,6 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     if (!vr.frame_open) return;
 
     std::vector<const XrCompositionLayerBaseHeader*> layers;
-
     XrCompositionLayerProjectionView proj_views[2] = {};
     XrCompositionLayerProjection proj_layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION, nullptr, 0,
                                             impl_->local_space, 2, proj_views};
@@ -1305,13 +1223,11 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         }
         layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer));
     } else if (vr.should_render) {
-        // Startup / Title / Menu VR Environment: render the 360-degree torchlit Hyrule Dungeon Sanctum
-        // and tracked 6DoF Link arms/hands/sword/shield into both stereo eyes behind the floating screen!
         bool sanctum_ok = true;
         for (int eye = 0; eye < 2; ++eye) {
             int ew = 0, eh = 0;
             if (impl_->acquire_swapchain(impl_->eye_swapchains[eye], &ew, &eh)) {
-                impl_->render_link_hands(eye, true);
+                impl_->render_vr_overlay(eye, true);
                 impl_->release_swapchain(impl_->eye_swapchains[eye]);
                 proj_views[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
                 proj_views[eye].pose = impl_->views[eye].pose;
@@ -1323,13 +1239,11 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 sanctum_ok = false;
             }
         }
-        if (sanctum_ok) {
-            layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer));
-        }
+        if (sanctum_ok) layers.push_back(reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer));
     }
 
-    // Blit flat 2D title/menu screen into the world-locked floating cinema screen Quad Layer.
-    if (vr.should_render && !submit_world && !vr.rendered_hud && fallback_texture != 0 && fallback_width > 0 && fallback_height > 0 && impl_->blit_prog) {
+    if (vr.should_render && !submit_world && !vr.rendered_hud && fallback_texture != 0 &&
+        fallback_width > 0 && fallback_height > 0 && impl_->blit_prog) {
         int hw = 0, hh = 0;
         const uint32_t fbo = impl_->acquire_swapchain(impl_->hud_swapchain, &hw, &hh);
         if (fbo) {
@@ -1357,31 +1271,22 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         }
     }
 
-    // World-locked floating cinema screen in LOCAL space (eliminates head-locked motion sickness!).
-    // During menus/intro: floats 2.1m ahead at comfortable eye level inside the 3D Dungeon Sanctum.
-    // During 3D gameplay: HUD floats softly in LOCAL space at 1.6m ahead (recenterable with Left Stick Click).
-    // During 3D gameplay, gently lazy-follow head yaw in LOCAL space if the player turns >25 deg away,
-    // so the HUD never gets stranded behind you while still avoiding head-locked motion sickness.
-    // During intro/menus (!submit_world), the cinema screen stays 100% stationary in LOCAL space.
     if (submit_world) {
-        const float target_yaw = -impl_->last_raw_yaw_deg * (kPi / 180.0f);
+        const float target_yaw = -impl_->last_raw_yaw_deg * kDegToRad;
         float diff = target_yaw - impl_->screen_yaw_rad;
         while (diff > kPi) diff -= 2.0f * kPi;
         while (diff < -kPi) diff += 2.0f * kPi;
-        if (std::fabs(diff) > 0.44f) {
-            impl_->screen_yaw_rad += diff * 0.06f;
-        }
+        if (std::fabs(diff) > 0.44f) impl_->screen_yaw_rad += diff * 0.06f;
     }
-    const float dist = submit_world ? 1.65f : 2.15f;
-    const float sy = std::sin(impl_->screen_yaw_rad);
-    const float cy = std::cos(impl_->screen_yaw_rad);
+
+    const float dist = submit_world ? 1.65f : 1.95f;
+    const float sy = std::sin(impl_->screen_yaw_rad), cy = std::cos(impl_->screen_yaw_rad);
     const float half_yaw = impl_->screen_yaw_rad * 0.5f;
     const XrPosef quad_pose{
         {0.0f, std::sin(half_yaw), 0.0f, std::cos(half_yaw)},
         {-dist * sy, submit_world ? -0.05f : 0.05f, -dist * cy},
     };
-    const XrExtent2Df quad_size = submit_world ? XrExtent2Df{1.55f, 0.87f} : XrExtent2Df{2.10f, 1.18f};
-
+    const XrExtent2Df quad_size = submit_world ? XrExtent2Df{1.55f, 0.87f} : XrExtent2Df{2.05f, 1.15f};
     XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
                                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                                      impl_->local_space, XR_EYE_VISIBILITY_BOTH,

@@ -271,6 +271,7 @@ void Graphics::push_external_target(uint32_t framebuffer, int width, int height)
     window_framebuffer_ = framebuffer;
     window_width_ = width;
     window_height_ = height;
+    sent_.nothing = true;
     sent_.state.target = kNoTarget;
     const Area all{0, 0, width, height};
     const float fw = static_cast<float>(width), fh = static_cast<float>(height);
@@ -282,6 +283,7 @@ void Graphics::pop_external_target(uint32_t prev_framebuffer, int prev_width, in
     window_framebuffer_ = prev_framebuffer;
     window_width_ = prev_width;
     window_height_ = prev_height;
+    sent_.nothing = true;
     sent_.state.target = kNoTarget;
     reset_target();
 }

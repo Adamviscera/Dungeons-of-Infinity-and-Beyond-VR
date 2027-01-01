@@ -1,4 +1,4 @@
-# Dungeons of Infinity and Beyond — Meta Quest 3 VR (`v3.2.0-quest-vr.1`)
+# Dungeons of Infinity and Beyond — Meta Quest 3 VR (`v0.2.0-alpha`)
 
 Unofficial native **full 6DoF OpenXR VR** build for **Meta Quest 3 / Quest 3S**, based on upstream [`saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond`](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) `v3.2.0`.
 

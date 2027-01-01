@@ -370,7 +370,7 @@ Matrix TiltedCamera::projection() const {
             const double sy = 2.0 / tan_h;
             const double ox = -(xr_eye_.tan_right + xr_eye_.tan_left) / tan_w;
             const double oy = (xr_eye_.tan_up + xr_eye_.tan_down) / tan_h;
-            const double r = xr_eye_.roll_deg * kDegree;
+            const double r = -xr_eye_.roll_deg * kDegree;
             const double cr = std::cos(r), sr = std::sin(r);
             // Apply head roll around optical Z before asymmetric stereo frustum projection.
             return matrix_of({
