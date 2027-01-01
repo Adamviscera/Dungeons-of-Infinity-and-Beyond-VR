@@ -28,8 +28,12 @@ adb install -r Dungeons-of-Infinity-Quest3-VR.apk
 ```
 Then launch **Dungeons of Infinity VR** from **Unknown Sources** in your Quest 3 app library.
 
+## Bug Reports & Feedback
+Please report Quest 3 VR bugs or suggestions on **this fork's Issues or Discussions tab** rather than the upstream repository.
+
 ## Credits & Licensing
 - **Upstream Engine (GPLv3):** [saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond)
-- **Original Game:** [*Dungeons of Infinity*](https://justinbohemier.wixsite.com/portfolio/game-design) by Justin Bohemier
+- **Original Game:** [*Dungeons of Infinity*](https://justinbohemier.wixsite.com/portfolio/game-design) by **Justin Bohemier** & the [zdoi-devs](https://github.com/zdoi-devs/dungeons-of-infinity) community project
+- **Original Assets (PortMaster):** **t0b10**, **Shallow**, **JanTrueno**, and **Jeod**
 - **VR Runtime Loader:** Khronos OpenXR Loader for Android (Apache-2.0) & SDL2 (zlib)
 - **License:** GNU GPL v3.0 — full source code is available in this repository. Unofficial, strictly non-commercial fan project with no affiliation with Nintendo or Meta.

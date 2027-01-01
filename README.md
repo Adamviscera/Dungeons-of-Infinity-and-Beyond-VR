@@ -1,9 +1,10 @@
 <!-- Unofficial Meta Quest 3 VR Fork Banner -->
 > **Unofficial Meta Quest 3 VR Fork**
-> This is an independent community VR port of [saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) adding native OpenXR First-Person & Directly-Behind-Link 3rd-Person VR and Touch Plus controller support for Meta Quest 3 / 3S.
+> This is an independent community VR port of [saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) adding native full-6DoF OpenXR First-Person & Directly-Behind-Link 3rd-Person VR, Touch Plus motion/controller support, and a 3D Dungeon Sanctum startup room for Meta Quest 3 / 3S.
 > - **VR Controls, Setup & Build Guide:** [`README-QUEST-VR.md`](README-QUEST-VR.md)
 > - **Third-Party Licenses & VR Attribution:** [`THIRD-PARTY-LICENSES-VR.md`](THIRD-PARTY-LICENSES-VR.md)
-> - **Credits & License:** Upstream engine by **saschb2b** ([GPLv3](LICENSE)), original *Dungeons of Infinity* by [**Justin Bohemier**](https://justinbohemier.wixsite.com/portfolio/game-design), OpenXR Loader by **The Khronos Group** (Apache-2.0). Unofficial, strictly non-commercial fan project—not affiliated with Nintendo or Meta.
+> - **Bug Reports & Feedback:** Please report Quest 3 VR issues on **this fork's Issues or Discussions tab**—do not report VR-specific bugs to the upstream repository.
+> - **Credits & License:** Upstream engine by **saschb2b** ([GPLv3](LICENSE)), original *Dungeons of Infinity* by [**Justin Bohemier**](https://justinbohemier.wixsite.com/portfolio/game-design) (and the [zdoi-devs](https://github.com/zdoi-devs/dungeons-of-infinity) community), PortMaster package by **t0b10, Shallow, JanTrueno & Jeod**, OpenXR Loader by **The Khronos Group** (Apache-2.0). Unofficial, strictly non-commercial fan project—not affiliated with Nintendo or Meta.
 
 ---
 
