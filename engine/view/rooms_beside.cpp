@@ -1,6 +1,7 @@
 // How light comes on in the rooms and goes out again, and what of them a window shows that has more in it than the game's picture.
 #include <algorithm>
 
+#include "core/vr_state.h"
 #include "view/all_around.h"
 #include "view/rooms.h"
 #include "view/stage.h"
@@ -159,8 +160,14 @@ bool RoomModels::is_near(const Level::Room& place, double margin) const {
 
 bool RoomModels::is_shown(const RoomModel& model) const {
     if (model.index == level_.here() || model.index == level_.next() || sees_far(model.place)) return true;
-    // Past the edges of the picture one sees a little more of the lower floor. Under the open sky the land goes on there.
     const RoomModel* const here = current();
+    if (VrState::get().active && here) {
+        for (const Doorway& doorway : here->doorways) {
+            const Door& door = doorway.door;
+            if (door.beyond == model.index && door.status == Door::kOpen && !door.secret && !door.veiled && !door.hole) return true;
+        }
+    }
+    // Past the edges of the picture one sees a little more of the lower floor. Under the open sky the land goes on there.
     const double more = here && here->relief.meadow && model.relief.meadow ? 1 - kLowerFloor : 0;
     const TiltedCamera::Sides around = beside(model.place);
     return model.left < x_ + kPictureWidth + around.right + more / 2 && model.right > x_ - around.left - more / 2 &&

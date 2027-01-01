@@ -1,13 +1,14 @@
-# Dungeons of Infinity and Beyond — Meta Quest 3 VR (`v0.2.3-alpha`)
+# Dungeons of Infinity and Beyond — Meta Quest 3 VR (`v0.2.4-alpha`)
 
 Unofficial native **full 6DoF OpenXR VR** build for **Meta Quest 3 / Quest 3S**, based on upstream [`saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond`](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) `v3.2.0`.
 
-## What's New in `v0.2.3-alpha`
-- **Restored Full Quality Graphics (`1536×1536` per eye @ 90 Hz):** Crisp edges and full-quality rendering paired with zero-allocation frustum/distance actor culling and right-eye pass/uniform reuse for smooth performance.
+## What's New in `v0.2.4-alpha`
+- **Restored Full Quality Graphics (`1824×1824` per eye @ 90 Hz):** Crisp edges and full-quality rendering paired with zero-allocation frustum/distance actor culling and right-eye pass/uniform reuse for smooth performance.
 - **Updated VR Defaults:** First-Person VR, Smooth Turn, 90 Hz refresh rate, and Original Art Tone are now enabled by default (all customizable anytime via the L3+R3 VR Settings Menu).
 - **Clean Startup & Original 3D Main Menu:** Fixed splash screen flickering over the title screen and restored the original 3D Vista main menu backdrop.
 - **Stereo-Converged Particles & Explosions:** Fixed doubled bomb explosions, duplicated glowing dust/moths around torches, and doubled halos by projecting 2D screen-space effects through each eye's OpenXR stereo frustum.
 - **First-Person Barrier Lock & Close-Up Visibility:** Eliminated forward camera coasting when hitting walls/barriers, pulled in the near-clip plane, and disabled First-Person thinning so nearby enemies, pots, torches, and consumables no longer disappear up close.
+- **Doorway Next-Room Preview, Clean Archways, Seamless Ceilings & Crisp Optics:** Open doorways now show the lit next room instead of a black plug; removed the black rectangular cutout behind curved stone gate arches; raised non-storey indoor walls (such as the south wall) to meet the tightened coffered ceiling with zero gap; bumped per-eye resolution to `1824×1824` with 8x anisotropic filtering; and disabled VR tilt-shift blur while dialing back milky haze and bloom.
 - **Lowered Indoor Walls & Coffered Stone Ceilings:** Capped excessively tall indoor castle/dungeon void walls right at the ornate stone cornice and sealed indoor rooms overhead with coffered stone-slab ceilings and cross-beams using the room's own wall stone palette—removing the black void overhead while reducing vertex and fill-rate overhead.
 - **In-World Chest Opening & Transparent Floating Dialogs:** Opening chests and talking to NPCs no longer pops up an opaque black screen—dialog boxes now float transparently in 3D space right over the open chest, while the First-Person camera smoothly steps back to frame the glowing chest lid, light beams, and rising treasure.
 - **Cleaner Doorway Transitions:** Eliminated floating flat-screen popups during room fades and opened 3D doorway tunnels when approaching open doorways so you can see into the next room in both First-Person and Third-Person.

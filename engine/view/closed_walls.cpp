@@ -58,7 +58,11 @@ void ClosedWalls::open_gates(const StoreySite& site, const UpperStorey::Run& run
     const auto along = run.side == WallFrame::kNorth ? &Corner::x : &Corner::y;
     for (const UpperStorey::Mark& mark : site.marks) {
         if (!mark.gate || mark.side != run.side || std::fabs(mark.across - run.at) > kTile) continue;
-        const double left = mark.at - mark.gate / 2.0, right = mark.at + mark.gate / 2.0, high = kGateCornice * mark.gate / Door::kWide - 0.8;
+        const double scale = mark.gate / Door::kWide;
+        const bool vr_on = VrState::get().active;
+        const double half_w = vr_on ? (gate_cut(scale) - 0.5) : (mark.gate / 2.0);
+        const double left = mark.at - half_w, right = mark.at + half_w;
+        const double high = vr_on ? (site.walls.base() + gate_high(scale) - 0.5) : (kGateCornice * scale - 0.8);
         std::vector<Corner> cut;
         size_t kept = first;
         for (size_t i = first; i < to.size(); i += 4) {
@@ -199,7 +203,7 @@ void ClosedWalls::add(CellGrid::Storey storey, std::vector<Corner>& to, std::vec
         run.to += moves(run.last);
         run.line += inward(run.way) * back;
         run.base += run.high - kLap;
-        const double vr_more = VrState::get().active ? 30.0 : kMore;
+        const double vr_more = VrState::get().active ? (over_ == CellGrid::kStorey ? 88.0 : 30.0) : kMore;
         run.high = vr_more + kLap;
         run.far = 0;
         run.lower = 0;

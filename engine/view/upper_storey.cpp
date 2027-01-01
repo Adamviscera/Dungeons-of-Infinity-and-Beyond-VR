@@ -516,16 +516,16 @@ void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
         const double z = static_cast<double>(storey.corners[i].z);
         if (z > storey.crown + 8.0 && z < storey.crown + 115.0) max_z = std::max(max_z, z);
     }
-    const double ceil_z = std::clamp(max_z, storey.crown + 64.0, storey.crown + 106.0);
+    const double ceil_z = std::clamp(max_z - 1.0, storey.crown + 64.0, storey.crown + 106.0);
     const float clamp_z = static_cast<float>(ceil_z + 1.0);
     for (size_t i = v_from; i < storey.corners.size(); i++) {
         if (storey.corners[i].z > clamp_z) storey.corners[i].z = clamp_z;
     }
 
-    const double x0 = site.walls.x() - kTile;
-    const double x1 = site.walls.x() + (site.walls.width() + 1) * kTile;
-    const double y0 = site.walls.y() - kTile;
-    const double y1 = site.walls.y() + (site.walls.height() + 1) * kTile;
+    const double x0 = site.walls.x() - 4.0;
+    const double x1 = site.walls.x() + site.walls.width() * kTile + 4.0;
+    const double y0 = site.walls.y() - 4.0;
+    const double y1 = site.walls.y() + site.walls.height() * kTile + 4.0;
     const double span_x = x1 - x0;
     const double span_y = y1 - y0;
     if (span_x <= 1.0 || span_y <= 1.0) return;

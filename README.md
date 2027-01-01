@@ -125,7 +125,7 @@ adb install -r Dungeons-of-Infinity-Quest3-VR.apk
 
 ## Current Status
 
-This port is currently in **early alpha (`v0.2.3-alpha`)** and is actively tested on Meta Quest 3.
+This port is currently in **early alpha (`v0.2.4-alpha`)** and is actively tested on Meta Quest 3.
 
 <table>
 <tr>
@@ -160,7 +160,7 @@ Found a bug or have an idea? Open an **Issue** or start a **Discussion** right h
 
 If you are reporting a bug, it helps a lot to include:
 - Your headset model (Quest 3 or Quest 3S) and Quest software version
-- Which version of the APK you installed (for example, `v0.2.3-alpha`)
+- Which version of the APK you installed (for example, `v0.2.4-alpha`)
 - Whether you were in first-person or third-person view, and what happened right before the issue
 
 ---
