@@ -847,7 +847,9 @@ void HdView::end() {
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
+            const Rectangle own = own_picture();
             graphics_.push_external_target(hud_fb, hw, hh);
+            graphics_.set_view(own.left, own.top, own.right - own.left, own.bottom - own.top, {0, 0, hw, hh});
             graphics_.clear(0x00000000);
             for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
             graphics_.pop_external_target(prev_fb, prev_w, prev_h);
@@ -1268,28 +1270,26 @@ void HdView::draw_rooms(float early) {
             const uint32_t prev_fb = graphics_.window_framebuffer();
             const int prev_w = graphics_.window_width();
             const int prev_h = graphics_.window_height();
-            const double ipd_m = std::hypot(
-                static_cast<double>(vr.eyes[1].pos_x - vr.eyes[0].pos_x),
-                static_cast<double>(vr.eyes[1].pos_z - vr.eyes[0].pos_z));
-            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 16.0 : 24.0;
-            const double half_ipd = 0.5 * (ipd_m > 0.02 ? ipd_m : 0.063) * world_scale;
+            // Full 6DoF world scale: 16 game units/m in First-Person (~1:1 Link eye height) and 20 units/m in 3rd-Person.
+            const double world_scale = (vr.mode == VrCameraMode::kFirstPerson) ? 16.0 : 20.0;
             const TiltedCamera::Follow base_follow = follower_.eye();
-            const double deg_to_rad = std::acos(-1.0) / 180.0;
             const double rad_to_deg = 180.0 / std::acos(-1.0);
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
                 const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
                 if (!eye_fb || ew <= 0 || eh <= 0) continue;
                 const VrEyePose& ep = vr.eyes[eye];
-                const double yaw_rad = static_cast<double>(ep.yaw_deg) * deg_to_rad;
-                const double side = (eye == 0) ? -1.0 : 1.0;
                 TiltedCamera::Follow ef = base_follow;
+                // Zero-latency direct OpenXR head orientation (bypasses follower smoothing lag).
+                ef.turn = static_cast<double>(ep.yaw_deg);
+                ef.down = std::clamp(static_cast<double>(ep.pitch_deg), -80.0, 80.0);
                 ef.aspect = static_cast<double>(ew) / static_cast<double>(eh);
                 const double vfov = static_cast<double>(ep.fov.angle_up - ep.fov.angle_down) * rad_to_deg;
                 if (vfov > 40.0 && vfov < 130.0) ef.view = vfov;
-                // Parallel binocular offset along camera right vector (+cos(yaw), +sin(yaw)).
-                ef.x += side * half_ipd * std::cos(yaw_rad);
-                ef.y += side * half_ipd * std::sin(yaw_rad);
+                // Full 6DoF physical head translation (leaning, peeking, crouching, stepping) + exact 3D stereo IPD.
+                ef.x += static_cast<double>(ep.world_offset_x) * world_scale;
+                ef.y += static_cast<double>(ep.world_offset_y) * world_scale;
+                ef.z = std::max(ef.z + static_cast<double>(ep.world_offset_z) * world_scale, scene_.around_z + 2.0);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);
                 eye_cam.lean(follower_.leaning());
@@ -1396,7 +1396,7 @@ void HdView::look_from_behind() {
     if (VrState::get().active) {
         const VrState& vr = VrState::get();
         wish.turn = static_cast<double>(vr.eyes[0].yaw_deg);
-        wish.down = std::clamp(static_cast<double>(vr.eyes[0].pitch_deg), -65.0, 75.0);
+        wish.down = std::clamp(static_cast<double>(vr.eyes[0].pitch_deg), -80.0, 80.0);
         wish.shoulder = 0;  // Centered directly behind Link
         const double rad_to_deg = 180.0 / std::acos(-1.0);
         const double vr_vfov = static_cast<double>(vr.eyes[0].fov.angle_up - vr.eyes[0].fov.angle_down) * rad_to_deg;

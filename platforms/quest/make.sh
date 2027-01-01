@@ -41,14 +41,18 @@ touch -d 2026-01-01T00:00:00Z classes.dex lib/*/*.so
 TZ=UTC zip -q -X -9 whole.apk classes.dex lib/*/*.so
 zipalign -P 16 -f 4 whole.apk aligned.apk
 
-KEYSTORE="$OUT_DIR/quest-debug.keystore"
+KEYSTORE="${SIGN_KEYSTORE:-$OUT_DIR/quest-debug.keystore}"
+KS_PASS="${QUEST_KEYSTORE_PASS:-android}"
+KEY_ALIAS="${QUEST_KEY_ALIAS:-androiddebugkey}"
+KEY_PASS="${QUEST_KEY_PASS:-android}"
+
 if [ ! -f "$KEYSTORE" ]; then
-    keytool -genkeypair -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey \
-        -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+    keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KS_PASS" -alias "$KEY_ALIAS" \
+        -keypass "$KEY_PASS" -keyalg RSA -keysize 2048 -validity 10000 \
         -dname "CN=Quest3 VR Build,O=BeyondVR,C=US"
 fi
 
-apksigner sign --ks "$KEYSTORE" --ks-pass pass:android --ks-key-alias androiddebugkey \
-    --key-pass pass:android --out Dungeons-of-Infinity-Quest3-VR.apk aligned.apk
+apksigner sign --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" --ks-key-alias "$KEY_ALIAS" \
+    --key-pass "pass:$KEY_PASS" --out Dungeons-of-Infinity-Quest3-VR.apk aligned.apk
 
 echo "Built signed Quest 3 VR APK: $OUT_DIR/Dungeons-of-Infinity-Quest3-VR.apk"

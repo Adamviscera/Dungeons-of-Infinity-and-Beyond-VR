@@ -164,6 +164,10 @@ void Input::play_mouse(int64_t step) {
 }
 
 bool Input::take_press() {
+    if (VrState::get().active) {
+        QuestXR::instance().poll_input();
+        controllers.set_quest(VrState::get().input);
+    }
     bool any = finger_came_ || goes_back_ || lost_;
     finger_came_ = goes_back_ = clicked_ = false;
     any |= keyboard.take_press();

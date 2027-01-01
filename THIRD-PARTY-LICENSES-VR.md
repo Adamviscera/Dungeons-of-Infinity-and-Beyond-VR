@@ -1,0 +1,32 @@
+# Third-Party Licenses & Attribution (Meta Quest 3 VR Fork)
+
+This repository is an **unofficial community VR fork** of [The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) built for Meta Quest 3 / Quest 3S.
+
+## Project Credits
+
+- **Upstream Engine & HD-2D Port:** [saschb2b](https://github.com/saschb2b/The-Legend-of-Zelda-Dungeons-of-Infinity-and-Beyond) — licensed under the **GNU General Public License v3.0 (GPLv3)** (see [`LICENSE`](LICENSE)).
+- **Original Game:** [*Dungeons of Infinity*](https://justinbohemier.wixsite.com/portfolio/game-design) by **Justin Bohemier** (used upstream with permission).
+- **Fan Project Notice:** Unofficial, strictly non-commercial fan project. Not affiliated with, endorsed by, or associated with Nintendo or Meta. Free and stays free.
+
+## Newly Added VR Dependency
+
+### Khronos OpenXR Loader for Android (`libopenxr_loader.so`)
+- **Copyright:** The Khronos Group Inc.
+- **License:** Apache License, Version 2.0 (compatible with GPLv3)
+- **Source:** https://github.com/KhronosGroup/OpenXR-SDK-Source
+- **Notice:** Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+## Existing Bundled Libraries
+
+- **SDL2 (`libSDL2.so`):** Licensed under the zlib License (https://libsdl.org/).
+- **stb_vorbis:** Public Domain / MIT (included in `engine/third_party/`).
+
+## Summary of VR Fork Modifications (GPLv3 §5(a))
+
+Modified and added files for Meta Quest 3 OpenXR VR support (2026):
+- Added `engine/core/vr_state.h`, `engine/core/vr_state.cpp`
+- Added `engine/system/quest_xr.h`, `engine/system/quest_xr.cpp`
+- Modified `engine/draw/graphics.h`, `engine/view/camera.h`, `engine/view/camera.cpp`, `engine/view/hd_view.cpp`
+- Modified `engine/system/controllers.h`, `engine/system/controllers.cpp`, `engine/system/input.cpp`
+- Modified `engine/app/screen.cpp`, `engine/CMakeLists.txt`
+- Added `platforms/quest/AndroidManifest.xml`, `platforms/quest/make.sh`, `.github/workflows/quest-vr.yml`

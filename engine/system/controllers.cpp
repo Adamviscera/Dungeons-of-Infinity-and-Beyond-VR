@@ -730,7 +730,7 @@ void Controllers::renew_rumble(Slot& slot, bool focused) {
 // --- Light -----------------------------------------------------------------------------------------------------------
 
 void Controllers::shine(int slot, int red, int green, int blue) {
-    if (!connected(slot) || slots_[slot].scripted || slots_[slot].touched) return;
+    if (!connected(slot) || !slots_[slot].device || slots_[slot].scripted || slots_[slot].touched) return;
     const auto part = [](int value) { return static_cast<Uint8>(std::clamp(value, 0, 255)); };
     SDL_GameControllerSetLED(slots_[slot].device, part(red), part(green), part(blue));
 }
@@ -923,7 +923,7 @@ bool Controllers::take_press(bool focused) {
     constexpr int kUp = kLastButton - 3 - kFirstButton, kRight = kLastButton - kFirstButton;
     bool any = false;
     for (Slot& slot : slots_) {
-        if (!slot.device && !slot.keyed) continue;
+        if (!slot.device && !slot.keyed && !slot.quest) continue;
         if (slot.device) {
             read(slot, focused);
             renew_rumble(slot, focused);  // it ends when it has to

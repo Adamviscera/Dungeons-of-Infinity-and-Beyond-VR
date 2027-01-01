@@ -21,10 +21,15 @@ struct VrFov {
 };
 
 struct VrEyePose {
-    // Eye offset in meters relative to HMD stage/local origin.
+    // Raw eye position in meters in OpenXR LOCAL space.
     float pos_x = 0.0f;
     float pos_y = 0.0f;
     float pos_z = 0.0f;
+    // Full 6DoF per-eye offset in meters relative to the recentered origin,
+    // rotated into Hyrule world axes (+X east, +Y south, +Z up) and including true 3D IPD.
+    float world_offset_x = 0.0f;
+    float world_offset_y = 0.0f;
+    float world_offset_z = 0.0f;
     // Euler angles in degrees derived from HMD orientation (after yaw recenter + snap turn).
     float yaw_deg = 0.0f;    // clockwise from north (matches TiltedCamera::Follow::turn)
     float pitch_deg = 0.0f;  // positive = looking down (matches TiltedCamera::Follow::down)

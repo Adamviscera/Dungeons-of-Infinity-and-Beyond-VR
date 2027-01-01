@@ -72,8 +72,8 @@ bool Screen::start(Window& window, std::string& error) {
         turned_ = window.takes_copies();
     }
     if (!turned_) return true;
-    begin();
-    if (!can_paint_) error = "OpenGL cannot draw into a texture of the window's size";
+    is_aside_ = true;
+    if (!resize()) error = "OpenGL cannot draw into a texture of the window's size";
     return can_paint_;
 }
 
