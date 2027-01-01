@@ -93,6 +93,9 @@ public:
     void set_window_place(int left, int below);
     // Something else stands for it from now on than what was bound in start(): a canvas on its way to the display (app/screen.h).
     void set_window_framebuffer(uint32_t framebuffer);
+    uint32_t window_framebuffer() const { return window_framebuffer_; }
+    int window_width() const { return window_width_; }
+    int window_height() const { return window_height_; }
     void submit();                           // sends everything. By itself where it must be
     void end_picture();                      // the same once a picture is complete. Then nothing is left of its recordings either
 

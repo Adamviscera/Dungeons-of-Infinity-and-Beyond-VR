@@ -363,6 +363,23 @@ void TiltedCamera::go_before(double at_x, double at_y, double part) {
 Matrix TiltedCamera::projection() const {
     if (is_around()) {
         const double far = (kEnds + kBegins) / (kEnds - kBegins), from = -2 * kEnds * kBegins / (kEnds - kBegins);
+        if (xr_eye_.active) {
+            const double tan_w = std::max(xr_eye_.tan_right - xr_eye_.tan_left, 1e-4);
+            const double tan_h = std::max(xr_eye_.tan_up - xr_eye_.tan_down, 1e-4);
+            const double sx = 2.0 / tan_w;
+            const double sy = 2.0 / tan_h;
+            const double ox = -(xr_eye_.tan_right + xr_eye_.tan_left) / tan_w;
+            const double oy = (xr_eye_.tan_up + xr_eye_.tan_down) / tan_h;
+            const double r = xr_eye_.roll_deg * kDegree;
+            const double cr = std::cos(r), sr = std::sin(r);
+            // Apply head roll around optical Z before asymmetric stereo frustum projection.
+            return matrix_of({
+                cr * sx, -sr * sy, 0, 0,
+                sr * sx,  cr * sy, 0, 0,
+                ox, oy, far, 1,
+                0, 0, from, 0,
+            });
+        }
         return matrix_of({across_ * near_, 0, 0, 0, 0, down_ * near_, 0, 0, near_x_ * (1 - near_), near_y_ * (1 - near_), far, 1, 0, 0, from, 0});
     }
     return matrix_of({across_ * near_, 0, 0, 0,

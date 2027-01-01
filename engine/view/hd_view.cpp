@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/vr_state.h"
 #include "view/all_around.h"
 #include "view/arcade_furniture.h"
 #include "view/arcade_machines.h"
@@ -103,7 +104,7 @@ HdView::Step HdView::next_step(const Size& shown) {
 
 // What the eye behind the player needs besides is there before it flies, from the moment on in which somebody chooses it in the options.
 void HdView::ask_around(Quality quality) {
-    goes_around_ = (global(third_, 0) > 0.5 || global(wanted_eye_, 0) > 0.5) && follows();
+    goes_around_ = (VrState::get().active || global(third_, 0) > 0.5 || global(wanted_eye_, 0) > 0.5) && follows();
     if (goes_around_) shaders_.see_around(horizon_.shaders(quality));
     else if (rooms_.floor() == 12 || rooms_.floor() == 13) shaders_.see_around();
 }
@@ -429,7 +430,7 @@ void HdView::begin_picture() {
     }
     const Size whole = shown_size();
     const Step step = next_step(whole);
-    const bool from_behind = global(third_, 0) > 0.5 && follows() && world_.first(things_.link()) && (from_behind_ || !on_ || can_draw(quality_));
+    const bool from_behind = (VrState::get().active || global(third_, 0) > 0.5) && follows() && world_.first(things_.link()) && (from_behind_ || !on_ || can_draw(quality_));
     // Let the room take its usual first step back before extending it to the sides. Even one
     // extra step of a wider sky moves the rain and changes all the drops that follow.
     if (from_behind) behind_size_ = whole;
@@ -838,7 +839,30 @@ void HdView::end() {
         place_ = graphics_.settings();
         rest_ = graphics_.keep_rest();
     }
-    for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
+    VrState& vr = VrState::get();
+    if (vr.active && vr.should_render && vr.callbacks.begin_hud && vr.rendered_world) {
+        int hw = 0, hh = 0;
+        const uint32_t hud_fb = vr.callbacks.begin_hud(vr.callbacks.user, &hw, &hh);
+        if (hud_fb && hw > 0 && hh > 0) {
+            const uint32_t prev_fb = graphics_.window_framebuffer();
+            const int prev_w = graphics_.window_width();
+            const int prev_h = graphics_.window_height();
+            graphics_.submit();
+            graphics_.set_window_framebuffer(hud_fb);
+            graphics_.set_window(hw, hh);
+            graphics_.set_target(0);
+            graphics_.clear(0x00000000);
+            for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
+            graphics_.submit();
+            graphics_.reset_target();
+            graphics_.set_window_framebuffer(prev_fb);
+            graphics_.set_window(prev_w, prev_h);
+            vr.callbacks.end_hud(vr.callbacks.user);
+            vr.rendered_hud = true;
+        }
+    } else {
+        for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
+    }
     graphics_.release_recordings();
 }
 
@@ -1238,8 +1262,68 @@ void HdView::draw_rooms(float early) {
         // The two flights use depth even for a player who normally looks straight down.
         const bool flight = !from_behind_ && camera.is_around() && rooms_.floor() == 13;
         if (flight) shaders_.go_around(true);
-        finish(scene_.draw(contents), camera, lighting_, stage, own, early, static_cast<float>(1 - dark));
-        if (old_view_) show_old_view(own, early);
+        VrState& vr = VrState::get();
+        if (vr.active && vr.should_render && vr.callbacks.begin_eye && from_behind_) {
+            std::vector<Stand> fp_saved;
+            if (vr.mode == VrCameraMode::kFirstPerson) {
+                fp_saved = stands_;
+                stands_.erase(std::remove_if(stands_.begin(), stands_.end(),
+                                             [](const Stand& s) { return s.type && s.type->hero; }),
+                              stands_.end());
+            }
+            const uint32_t prev_fb = graphics_.window_framebuffer();
+            const int prev_w = graphics_.window_width();
+            const int prev_h = graphics_.window_height();
+            const float mid_x = 0.5f * (vr.eyes[0].pos_x + vr.eyes[1].pos_x);
+            const float mid_y = 0.5f * (vr.eyes[0].pos_y + vr.eyes[1].pos_y);
+            const float mid_z = 0.5f * (vr.eyes[0].pos_z + vr.eyes[1].pos_z);
+            const TiltedCamera::Follow base_follow = follower_.eye();
+            const double deg_to_rad = std::acos(-1.0) / 180.0;
+            for (int eye = 0; eye < 2; ++eye) {
+                int ew = 0, eh = 0;
+                const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
+                if (!eye_fb || ew <= 0 || eh <= 0) continue;
+                const VrEyePose& ep = vr.eyes[eye];
+                const double dx_m = static_cast<double>(ep.pos_x - mid_x) * static_cast<double>(vr.units_per_meter);
+                const double dy_m = static_cast<double>(ep.pos_y - mid_y) * static_cast<double>(vr.units_per_meter);
+                const double dz_m = static_cast<double>(ep.pos_z - mid_z) * static_cast<double>(vr.units_per_meter);
+                const double yaw_rad = static_cast<double>(ep.yaw_deg) * deg_to_rad;
+                TiltedCamera::Follow ef = base_follow;
+                ef.aspect = static_cast<double>(ew) / static_cast<double>(eh);
+                ef.x += dx_m * std::cos(yaw_rad) - dz_m * std::sin(yaw_rad);
+                ef.y += dx_m * std::sin(yaw_rad) + dz_m * std::cos(yaw_rad);
+                ef.z += dy_m;
+                TiltedCamera eye_cam = game;
+                eye_cam.take(ef);
+                eye_cam.lean(follower_.leaning());
+                TiltedCamera::XrEye xr_eye;
+                xr_eye.active = true;
+                xr_eye.tan_left = std::tan(static_cast<double>(ep.fov.angle_left));
+                xr_eye.tan_right = std::tan(static_cast<double>(ep.fov.angle_right));
+                xr_eye.tan_up = std::tan(static_cast<double>(ep.fov.angle_up));
+                xr_eye.tan_down = std::tan(static_cast<double>(ep.fov.angle_down));
+                xr_eye.roll_deg = static_cast<double>(ep.roll_deg);
+                eye_cam.set_xr_eye(xr_eye);
+                scene_.camera = eye_cam;
+                graphics_.submit();
+                graphics_.set_window_framebuffer(eye_fb);
+                graphics_.set_window(ew, eh);
+                graphics_.set_target(0);
+                graphics_.clear(kBlack);
+                const Rectangle eye_rect{0.0f, 0.0f, static_cast<float>(ew), static_cast<float>(eh)};
+                finish(scene_.draw(contents), scene_.camera, lighting_, stage, eye_rect, early, static_cast<float>(1 - dark));
+                graphics_.submit();
+                graphics_.reset_target();
+                vr.callbacks.end_eye(vr.callbacks.user, eye);
+            }
+            graphics_.set_window_framebuffer(prev_fb);
+            graphics_.set_window(prev_w, prev_h);
+            vr.rendered_world = true;
+            if (!fp_saved.empty()) stands_.swap(fp_saved);
+        } else {
+            finish(scene_.draw(contents), camera, lighting_, stage, own, early, static_cast<float>(1 - dark));
+            if (old_view_) show_old_view(own, early);
+        }
         if (flight) shaders_.go_around(false);
         if (!saved.empty()) stands_.swap(saved);
         scene_.camera = game;
@@ -1317,6 +1401,20 @@ void HdView::look_from_behind() {
     wish.shoulder = shoulder < -0.5 ? -1 : (shoulder >= 0.5 ? 1 : 0);
     // A scene can let it go around something else, straight through walls.
     wish.through = global(third_through_, 0) > 0.5;
+    if (VrState::get().active) {
+        const VrState& vr = VrState::get();
+        wish.turn = static_cast<double>(vr.eyes[0].yaw_deg);
+        wish.down = std::clamp(static_cast<double>(vr.eyes[0].pitch_deg), -65.0, 75.0);
+        wish.shoulder = 0;  // Centered directly behind Link
+        if (vr.mode == VrCameraMode::kFirstPerson) {
+            wish.away = 0.01;
+            wish.high = 22.0;
+            wish.through = true;
+        } else {
+            wish.away = 65.0;
+            wish.high = 24.0;
+        }
+    }
     const double other_x = global(third_x_, 0), other_y = global(third_y_, 0);
     double x = other_x > 0 ? other_x : link->x, y = other_x > 0 ? other_y : link->y - global(third_off_, 0);
     if (Walls::Place before; other_x <= 0 && rooms_.stand_off(x, y, rooms_.is_low(x, y), before)) x = before.x, y = before.y;

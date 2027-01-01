@@ -7,7 +7,9 @@
 #include <utility>
 
 #include "draw/shader.h"
+#include "core/vr_state.h"
 #include "system/platform.h"
+#include "system/quest_xr.h"
 
 namespace beyond {
 
@@ -63,7 +65,12 @@ bool Screen::start(Window& window, std::string& error) {
     hdr_.start(gl_, window);
     gl_.GenTextures(1, &texture_);
     gl_.GenFramebuffers(1, &framebuffer_);
-    turned_ = window.takes_copies();
+    std::string xr_error;
+    if (QuestXR::instance().start(xr_error)) {
+        turned_ = true;  // Keep offscreen texture_ active so flat menus/titles blit cleanly to HUD Quad Layer
+    } else {
+        turned_ = window.takes_copies();
+    }
     if (!turned_) return true;
     begin();
     if (!can_paint_) error = "OpenGL cannot draw into a texture of the window's size";
@@ -72,6 +79,7 @@ bool Screen::start(Window& window, std::string& error) {
 
 void Screen::stop() {
     if (!program_) return;
+    QuestXR::instance().stop();
     hdr_.stop();
     gl_.BindFramebuffer(gl::kFramebuffer, window_framebuffer_);
     if (framebuffer_) gl_.DeleteFramebuffers(1, &framebuffer_);
@@ -123,6 +131,7 @@ bool Screen::resize() {
 }
 
 void Screen::begin() {
+    QuestXR::instance().begin_frame();
     if (!std::exchange(begun_, true)) {
         hdr_.follow();
         is_aside_ = turned_ || keeps_;
@@ -205,6 +214,9 @@ void Screen::show() {
         return hdr_.leave();
     }
     kept_ = is_aside_;
+    if (VrState::get().active) {
+        QuestXR::instance().end_frame(is_aside_ ? texture_ : 0, width_, height_);
+    }
     if (is_aside_) paint(texture_);
     else make_opaque();
     window_->swap();
@@ -214,6 +226,10 @@ void Screen::show() {
 bool Screen::show_again() {
     if (hdr_.is_on()) return hdr_.show_again();
     if (!kept_ || width_ != window_->whole_width() || height_ != window_->whole_height()) return false;
+    if (VrState::get().active) {
+        QuestXR::instance().begin_frame();
+        QuestXR::instance().end_frame(texture_, width_, height_);
+    }
     paint(texture_);
     window_->swap();
     return true;

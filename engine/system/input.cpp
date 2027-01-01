@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "core/vr_state.h"
 #include "system/platform.h"
+#include "system/quest_xr.h"
 #include "system/vita.h"
 #include "system/window.h"
 
@@ -17,7 +19,7 @@ static constexpr int64_t kStart = 180;  // steps, in which some systems still fi
 bool Input::start(bool devices) {
     devices_ = devices;
     if (devices && made_for_fingers()) touch.show();
-    if (has_buttons_beside_screen()) touch.show_never();
+    if (has_buttons_beside_screen() || VrState::get().active) touch.show_never();
 #if defined(__ANDROID__)
     else if (touch.shown()) controllers.share_touch();
 #endif
@@ -70,7 +72,14 @@ void Input::begin_step(int64_t step) {
     if (brings_buttons) touch.set_controller(false);
     const TouchControls::Held held = touch.take();
     tapped_beside_ = held.beside || pointers.pressed(0, Pointers::kLeft);
-    controllers.set_touch(touch.shown(), held);
+    if (VrState::get().active) {
+        touch.show_never();
+        QuestXR::instance().poll_input();
+        controllers.set_quest(VrState::get().input);
+        controllers.set_touch(false, {});
+    } else {
+        controllers.set_touch(touch.shown(), held);
+    }
     if (goes_back_ && hand_ != kKeys) controllers.tap(std::max(hand_, 0), Controllers::kSelect);
     controllers.begin_step(step, window_focused_);
     // One that is back is still his.

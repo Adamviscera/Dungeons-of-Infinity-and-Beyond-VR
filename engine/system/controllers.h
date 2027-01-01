@@ -15,6 +15,7 @@
 #include "system/controller_kinds.h"
 #include "system/press.h"
 #include "system/steam_pads.h"
+#include "core/vr_state.h"
 #include "system/touch_controls.h"
 
 struct _SDL_GameController;
@@ -130,6 +131,7 @@ public:
     void put_down(int slot);
     // Before each step: those buttons, a controller called "Touch" in a free slot, kept at rest while hidden on Android.
     void set_touch(bool there, const TouchControls::Held& held);
+    void set_quest(const VrControllerInput& input);
     // A key of a gamepad that Android knows no device of, as it numbers them, or below 0 when it is let go (take_pad_keys). They make a controller of their own, until
     // somebody touches the glass: nothing says when it has gone.
     void press_key(int key);
@@ -177,6 +179,7 @@ private:
         bool is_small = false;      // and whether it is a small one
         bool touched = false;       // the buttons on the touch screen
         bool keyed = false;         // only keys come of it (press_key)
+        bool quest = false;         // Meta Quest Touch Plus controllers via OpenXR
         int32_t instance = -1;      // SDL's number for the device as long as it is connected
         std::string name, guid, mapping, number;  // the last one is its own (OwnNumber), and the log never gets it
         ControllerKind kind = ControllerKind::kNintendo;
@@ -209,7 +212,7 @@ private:
         uint32_t lacks = 0;          // and a bit for each button and axis that it has not got, from kFirstButton on
         bool was_missed = false;     // one like this was missing when it came
 
-        bool is_free() const { return !device && !scripted && !touched && !keyed; }
+        bool is_free() const { return !device && !scripted && !touched && !keyed && !quest; }
     };
 
     static std::string number_of(_SDL_GameController* device);

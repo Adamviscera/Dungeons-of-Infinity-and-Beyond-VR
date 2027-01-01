@@ -53,6 +53,15 @@ public:
     Follow as_follow(double aspect) const;  // the game's own view as one of these, about, on such a picture
     static Follow between(const Follow& from, const Follow& to, double part);
     // So the walls around the player lean back for that eye.
+    // Optional OpenXR stereo eye override: asymmetric frustum tangent angles + head roll.
+    struct XrEye {
+        bool active = false;
+        double tan_left = -1.0, tan_right = 1.0, tan_up = 1.0, tan_down = -1.0;
+        double roll_deg = 0.0;
+    };
+    void set_xr_eye(const XrEye& eye) { xr_eye_ = eye; }
+    void clear_xr_eye() { xr_eye_ = {}; }
+    const XrEye& xr_eye() const { return xr_eye_; }
     void lean(const Leaning& leaning) { leaning_ = leaning; }
     const Leaning& leaning() const { return leaning_; }
     // Where in the room a pixel is that is so far away, on a canvas of that size: at[0] + far * (at[1] + at[2] * column + at[3] * row), for x, y and its height
@@ -232,6 +241,7 @@ private:
     double off_x_ = 0, off_y_ = 0;                            // and where the axis of the lens meets the picture then, from -1 to 1
     double near_ = 1, near_x_ = 0, near_y_ = 0;               // how near it has come, and to where: from -1 to 1 in the picture
     Leaning leaning_;
+    XrEye xr_eye_;
 };
 
 }  // namespace beyond

@@ -259,6 +259,31 @@ void Controllers::set_touch(bool there, const TouchControls::Held& held) {
     }
 }
 
+void Controllers::set_quest(const VrControllerInput& input) {
+    Slot& slot = slots_[0];
+    if (!input.connected) {
+        if (slot.quest) slot = {};
+        return;
+    }
+    if (!slot.quest) {
+        make(slot, "Quest Touch");
+        slot.quest = true;
+        slot.kind = ControllerKind::kXbox;
+        slot.hides = 0;
+        slot.dead_zone = 0.15;
+    }
+    for (int button = 0; button < kButtons; button++) {
+        slot.buttons[button].set((input.buttons >> button) & 1u);
+    }
+    slot.axes[0] = static_cast<double>(input.left_x);
+    slot.axes[1] = static_cast<double>(input.left_y);
+    slot.axes[2] = static_cast<double>(input.right_x);
+    slot.axes[3] = static_cast<double>(input.right_y);
+    slot.triggers[0] = static_cast<double>(input.left_trigger);
+    slot.triggers[1] = static_cast<double>(input.right_trigger);
+    slot.speaks[0] = slot.speaks[1] = true;
+}
+
 // A gamepad without a device, as soon as a key of it comes.
 void Controllers::press_key(int key) {
     const bool down = key > 0;
@@ -661,8 +686,15 @@ double Controllers::dead_zone(int slot) const {
 void Controllers::rumble(int slot, double left, double right, double seconds) {
     left = std::clamp(left, 0.0, 1.0);
     right = std::clamp(right, 0.0, 1.0);
-    if (!connected(slot) || (!slots_[slot].device && !slots_[slot].touched)) return;
+    if (!connected(slot) || (!slots_[slot].device && !slots_[slot].touched && !slots_[slot].quest)) return;
     Slot& one = slots_[slot];
+    if (one.quest) {
+        const VrState& vr = VrState::get();
+        if (vr.callbacks.apply_haptics) {
+            vr.callbacks.apply_haptics(vr.callbacks.user, static_cast<float>(left), static_cast<float>(right), static_cast<float>(seconds));
+        }
+        return;
+    }
     if (one.touched) {
         pulsing_ = left > 0 || right > 0;
         pulse(std::max(left, right));
