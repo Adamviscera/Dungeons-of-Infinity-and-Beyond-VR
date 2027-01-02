@@ -516,26 +516,16 @@ void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
         const double z = static_cast<double>(storey.corners[i].z);
         if (z > storey.crown + 8.0 && z < storey.crown + 115.0) max_z = std::max(max_z, z);
     }
-    const double ceil_z = std::clamp(max_z - 1.0, storey.crown + 64.0, storey.crown + 106.0);
-    const float clamp_z = static_cast<float>(ceil_z + 1.0);
+    const double ceil_z = std::clamp(max_z + 0.5, storey.crown + 64.0, storey.crown + 106.5);
+    const float clamp_z = static_cast<float>(ceil_z - 0.25);
     for (size_t i = v_from; i < storey.corners.size(); i++) {
         if (storey.corners[i].z > clamp_z) storey.corners[i].z = clamp_z;
     }
 
-    double x0 = site.walls.x();
-    double x1 = site.walls.x() + site.walls.width() * kTile;
-    double y0 = site.walls.y();
-    double y1 = site.walls.y() + site.walls.height() * kTile;
-    for (size_t i = v_from; i < storey.corners.size(); i++) {
-        x0 = std::min(x0, static_cast<double>(storey.corners[i].x));
-        x1 = std::max(x1, static_cast<double>(storey.corners[i].x));
-        y0 = std::min(y0, static_cast<double>(storey.corners[i].y));
-        y1 = std::max(y1, static_cast<double>(storey.corners[i].y));
-    }
-    x0 -= 24.0;
-    x1 += 24.0;
-    y0 -= 24.0;
-    y1 += 24.0;
+    const double x0 = site.walls.x();
+    const double x1 = site.walls.x() + site.walls.width() * kTile;
+    const double y0 = site.walls.y();
+    const double y1 = site.walls.y() + site.walls.height() * kTile;
     const double span_x = x1 - x0;
     const double span_y = y1 - y0;
     if (span_x <= 1.0 || span_y <= 1.0) return;

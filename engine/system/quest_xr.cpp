@@ -777,9 +777,13 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1760);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1760);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1680, h > 0 ? h : 1760, true)) {
+        const int rec_w = static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth);
+        const int rec_h = static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight);
+        const int base_w = rec_w > 0 ? rec_w : 1680;
+        const int base_h = rec_h > 0 ? rec_h : 1760;
+        const int w = std::min(((static_cast<int>(std::lround(base_w * 1.15)) + 15) / 16) * 16, 1984);
+        const int h = std::min(((static_cast<int>(std::lround(base_h * 1.15)) + 15) / 16) * 16, 2048);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w, h, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -1389,7 +1393,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     XrCompositionLayerSettingsFB proj_settings{
         XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB, nullptr,
         XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB |
-            XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB};
+            XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB};
     XrCompositionLayerSettingsFB hud_settings{
         XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB, nullptr,
         XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB};

@@ -12,7 +12,7 @@ namespace beyond {
 namespace {
 constexpr double kNearest = 100;  // to what is still told apart
 constexpr double kDegree = 3.14159265358979323846 / 180;
-constexpr double kBegins = 1.5, kEnds = 6000;  // near plane close enough (~10cm in VR) that nearby pots/enemies/items never clip
+constexpr double kBegins = 2.5, kEnds = 2400;  // tighter near/far ratio for stronger 24-bit depth precision in VR
 
 Matrix matrix_of(const double (&numbers)[16]) {
     Matrix matrix;

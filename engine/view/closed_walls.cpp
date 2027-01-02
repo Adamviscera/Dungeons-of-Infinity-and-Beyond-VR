@@ -222,14 +222,14 @@ void ClosedWalls::add(CellGrid::Storey storey, std::vector<Corner>& to, std::vec
                 turn(run, top, to);
             }
         }
-        add_wall_caps(storey, inner_runs, to);
+        if (!(VrState::get().active && over_ != CellGrid::kStorey)) add_wall_caps(storey, inner_runs, to);
         if (VrState::get().active && over_ != CellGrid::kStorey) {
             // Close non-hall indoor rooms (corridors/caves without UpperStorey) with a tiled stone ceiling using the wall stone palette.
             const bool has_courses = courses_ && courses_->has(storey);
             const WallStones::Spot spot = WallStones::colour(WallStones::kOfTops);
-            const float ceil_z = static_cast<float>(walls_.base() + walls_.high() + 29.5);
-            const double x0 = walls_.x() - 2 * kTile, x1 = walls_.x() + (walls_.width() + 2) * kTile;
-            const double y0 = walls_.y() - 2 * kTile, y1 = walls_.y() + (walls_.height() + 2) * kTile;
+            const float ceil_z = static_cast<float>(walls_.base() + walls_.high() + 30.2);
+            const double x0 = walls_.x(), x1 = walls_.x() + walls_.width() * kTile;
+            const double y0 = walls_.y(), y1 = walls_.y() + walls_.height() * kTile;
             const uint32_t col_a = 0x80u | (0x80u << 8) | (byte(255 * (WallCourses::kPlainInStone * 0.66)) << 16) | (byte(255 * WallCourses::kOnEdge) << 24);
             const uint32_t col_b = 0x80u | (0x80u << 8) | (byte(255 * (WallCourses::kPlainInStone * 0.58)) << 16) | (byte(255 * WallCourses::kOnEdge) << 24);
             constexpr double kStep = 2.0 * kTile;

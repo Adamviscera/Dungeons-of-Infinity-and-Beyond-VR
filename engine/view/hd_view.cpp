@@ -153,7 +153,7 @@ void HdView::sync_vr_globals() {
 // game stands still (Play::holds). In another window only the pixels change.
 HdView::Step HdView::next_step(const Size& shown) {
     int own = std::clamp(static_cast<int>(global(wanted_quality_, 0)), 0, kQualities);
-    if (VrState::get().active && own == 0) own = 3;  // Default to Quality::kFull for crisp native-sharp Quest 3 VR
+    if (VrState::get().active && own == 0) own = 4;  // Default to Quality::kBest for crisp anti-aliased Quest 3 VR
     const int window = steps_in(shown);
     const bool is_chosen = !on_ || own != own_, is_turned = window != std::exchange(window_scale_, window);
     sight_ = std::exchange(covered_, Workshop::Sight::kRooms);
@@ -540,7 +540,7 @@ void HdView::begin_picture() {
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
     if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 1760;
+        constexpr int kVrMaxScene = 2048;
         if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
             const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
             fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
