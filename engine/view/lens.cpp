@@ -88,7 +88,7 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     const bool is_staged = !from.stage.is_plain(), is_around = from.depths && shaders_.has(ShaderSet::kAroundLens);
     const bool is_far = !is_staged && !is_around && from.camera.is_low() && shaders_.has(ShaderSet::kFarLens);
     // Behind the player the lighter qualities show everything sharp. Then only what shines is gathered, at once on a canvas that is small enough for its glow.
-    const bool vr_no_dof = VrState::get().active && from.blur <= 0 && !is_staged;
+    const bool vr_no_dof = VrState::get().active && !is_staged;
     const bool is_sharp = from.depths && from.blur <= 0 && !is_around && !is_staged && shaders_.has(ShaderSet::kReduced);
     int source = is_sharp ? gather(from.scene, shining_, ShaderSet::kReduced, 0, nullptr, kWideAcross)
                : vr_no_dof ? from.scene
@@ -122,7 +122,7 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     constexpr float kFrame = 0.55f;
     const bool dark_alttp = vr_lens.active && vr_lens.comfort.dark_alttp_art;
     const bool inside_room = from.lighting.between_walls() > 0.5;
-    const float look_glow = vr_lens.active ? mood.glow * 0.38f : mood.glow;
+    const float look_glow = vr_lens.active ? mood.glow * 0.25f : mood.glow;
     const float base_corners = vr_lens.active ? mood.corners * 0.45f : mood.corners;
     const float look_corners = dark_alttp ? std::min(base_corners + (inside_room ? 0.15f : 0.10f), 0.72f) : base_corners;
     const float look_sat = dark_alttp ? mood.saturation * 0.88f : mood.saturation;
@@ -151,7 +151,7 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     put(graphics_, "Haze", {colour.red, colour.green, colour.blue, std::min(haze, 0.85f)});
     if (is_around && from.far.most > 0) {
         const Colour air_col = dark_alttp ? (from.air * 0.65f + Colour{0.045f, 0.058f, 0.092f} * 0.35f) : from.air;
-        const float far_haze = vr_lens.active ? from.far.most * 0.35f : from.far.most;
+        const float far_haze = vr_lens.active ? from.far.most * 0.18f : from.far.most;
         put(graphics_, "Haze", {air_col.red, air_col.green, air_col.blue, std::min(far_haze + (dark_alttp ? 0.06f : 0.0f), 0.90f)});
     }
     put_texture(graphics_, "Soft", soft_, Graphics::kFiltered);

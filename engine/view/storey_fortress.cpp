@@ -235,7 +235,7 @@ void FortressWall::build(const std::vector<CastleBay>& bays) const {
         Modeller hangs = at(0.86);
         if (bay.great) hang_torn_cloth(hangs, right_of(bay.middle), std::min((bay.to - bay.from) / 2 - 9, 25.0), std::max(kFoot + 2, bay.above_gate), kBeam - 2.6, 4.2, site_.fine);
     }
-    if (!VrState::get().active) upper(bays);
+    upper(bays);
 }
 
 // One wall after the other

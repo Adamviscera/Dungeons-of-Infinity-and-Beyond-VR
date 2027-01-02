@@ -540,7 +540,7 @@ void HdView::begin_picture() {
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
     if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 1664;
+        constexpr int kVrMaxScene = 1760;
         if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
             const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
             fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
@@ -1407,7 +1407,7 @@ void HdView::draw_rooms(float early) {
             const double rig_turn = base_follow.turn * deg_to_rad;
             const double rig_down = base_follow.down * deg_to_rad;
             const double rig_back = base_follow.away * std::cos(rig_down);
-            const Instance* const fp_link = is_fp ? link_inst : nullptr;
+            Instance* const fp_link = is_fp ? link_inst : nullptr;
             const double chest_back_y = (is_fp && chest_scene) ? 22.0 : 0.0;
             const double chest_up_z = (is_fp && chest_scene) ? 4.0 : 0.0;
             double target_rig_x = fp_link ? fp_link->x : (base_follow.x - rig_back * std::sin(rig_turn));
@@ -1438,7 +1438,12 @@ void HdView::draw_rooms(float early) {
                     }
                 }
             }
-            const double target_rig_z = fp_link ? (scene_.around_z + 18.0 + chest_up_z) : std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
+            double fp_floor_z = scene_.around_z;
+            if (fp_link) {
+                const bool on_lower = things_.is_on_lower(*fp_link);
+                fp_floor_z = on_lower ? rooms_.height_at(fp_link->x, fp_link->y, true) : rooms_.floor_at(fp_link->x, fp_link->y);
+            }
+            const double target_rig_z = fp_link ? (fp_floor_z + 18.0 + chest_up_z) : std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
             // Tight, wall-safe camera tracking (instant lock in normal FP, smooth glide for chest scenes, 3P, and doorways).
             Instance* const cam_inst = world_.first(things_.camera());
             const bool in_room_transition = cam_inst && read_number(cam_inst->find(passes_), 0) != 0;
@@ -1514,7 +1519,7 @@ void HdView::draw_rooms(float early) {
                 const double eye_ipd_y = static_cast<double>(ep.world_offset_y) * world_scale - head_off_y;
                 ef.x = rig_x + adj_head_x + eye_ipd_x;
                 ef.y = rig_y + adj_head_y + eye_ipd_y;
-                ef.z = std::max(rig_z + static_cast<double>(ep.world_offset_z) * world_scale, scene_.around_z + 6.0);
+                ef.z = std::max(rig_z + static_cast<double>(ep.world_offset_z) * world_scale, (fp_link ? fp_floor_z : scene_.around_z) + 6.0);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);
                 eye_cam.lean(follower_.leaning());
@@ -1598,7 +1603,16 @@ void HdView::look_ahead(const Instance& link, const TiltedCamera& before) {
     TiltedCamera next = before;
     next.take(eye);
     const Rectangle floor = next.floor_seen(kLowerFloor, scene_.atlas.above);
-    scene_.atlas.see({floor.left - kMore, floor.top - kAbove, floor.right + kMore, floor.bottom + kMore});
+    Rectangle seen{floor.left - kMore, floor.top - kAbove, floor.right + kMore, floor.bottom + kMore};
+    if (VrState::get().active) {
+        // Ensure full 360-degree head-turn + open-doorway adjacent rooms stay painted in the 2D floor atlas.
+        constexpr float kVrAtlasReach = 240.0f;
+        seen.left = std::min(seen.left, static_cast<float>(link.x) - kVrAtlasReach);
+        seen.right = std::max(seen.right, static_cast<float>(link.x) + kVrAtlasReach);
+        seen.top = std::min(seen.top, static_cast<float>(link.y) - kVrAtlasReach);
+        seen.bottom = std::max(seen.bottom, static_cast<float>(link.y) + kVrAtlasReach);
+    }
+    scene_.atlas.see(seen);
 }
 
 void HdView::look_from_behind() {

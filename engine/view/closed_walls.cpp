@@ -203,7 +203,7 @@ void ClosedWalls::add(CellGrid::Storey storey, std::vector<Corner>& to, std::vec
         run.to += moves(run.last);
         run.line += inward(run.way) * back;
         run.base += run.high - kLap;
-        const double vr_more = VrState::get().active ? (over_ == CellGrid::kStorey ? 88.0 : 30.0) : kMore;
+        const double vr_more = (VrState::get().active && over_ != CellGrid::kStorey) ? 30.0 : kMore;
         run.high = vr_more + kLap;
         run.far = 0;
         run.lower = 0;
