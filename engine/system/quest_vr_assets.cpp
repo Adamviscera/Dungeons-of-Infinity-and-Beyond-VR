@@ -92,14 +92,14 @@ varying vec3 v_world;
 uniform float u_flicker;
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 light_dir = normalize(vec3(0.25, 0.85, 0.45));
-    float diff = max(dot(n, light_dir), 0.0);
-    float d1 = length(v_world - vec3(-1.85, -0.07, -2.6));
-    float d2 = length(v_world - vec3( 1.85, -0.07, -2.6));
-    float torch = (1.0 / (1.0 + 0.28 * d1 * d1) + 1.0 / (1.0 + 0.28 * d2 * d2)) * u_flicker;
-    vec3 amb = vec3(0.22, 0.24, 0.30);
-    vec3 warm = vec3(1.0, 0.68, 0.34) * torch * 0.65;
-    vec3 lit = v_color * (amb + vec3(0.62, 0.64, 0.70) * diff + warm);
+    vec3 key_dir = normalize(vec3(0.32, 0.82, 0.48));
+    vec3 fill_dir = normalize(vec3(-0.45, -0.20, 0.65));
+    float key_d = max(dot(n, key_dir), 0.0);
+    float fill_d = max(dot(n, fill_dir), 0.0);
+    vec3 amb = vec3(0.30, 0.31, 0.36);
+    vec3 key_c = vec3(0.68, 0.66, 0.62) * key_d;
+    vec3 warm = vec3(0.26, 0.17, 0.08) * (0.45 + 0.55 * fill_d) * u_flicker;
+    vec3 lit = v_color * (amb + key_c + warm);
     gl_FragColor = vec4(min(lit, vec3(1.0)), 1.0);
 }
 )";
@@ -274,7 +274,7 @@ float wrap_angle_deg(float deg) {
     return deg;
 }
 
-std::vector<VrVertex> build_link_hand_mesh(bool is_right) {
+std::vector<VrVertex> build_link_hand_mesh(bool is_right, bool include_default_gear) {
     std::vector<VrVertex> v;
     const float side = is_right ? 1.0f : -1.0f;
 
@@ -291,6 +291,7 @@ std::vector<VrVertex> build_link_hand_mesh(bool is_right) {
     push_box(v, 0.0f, -0.012f, -0.052f, 0.068f, 0.052f, 0.036f, 0.84f, 0.65f, 0.49f);
     push_box(v, -side * 0.038f, 0.018f, -0.025f, 0.026f, 0.028f, 0.048f, 0.86f, 0.68f, 0.52f);
 
+    if (!include_default_gear) return v;
     if (is_right) {
         // Master-inspired sword
         push_box(v, 0.0f, 0.0f, -0.02f, 0.028f, 0.034f, 0.13f, 0.22f, 0.28f, 0.42f);
@@ -309,6 +310,162 @@ std::vector<VrVertex> build_link_hand_mesh(bool is_right) {
         push_box(v, sx - 0.004f,  0.01f,  0.135f, 0.026f, 0.28f, 0.024f, 0.74f, 0.78f, 0.84f);
         push_box(v, sx - 0.013f, 0.055f, 0.02f, 0.008f, 0.065f, 0.070f, 0.94f, 0.78f, 0.20f);
         push_box(v, sx - 0.013f, -0.025f, 0.02f, 0.008f, 0.060f, 0.100f, 0.76f, 0.16f, 0.18f);
+    }
+    return v;
+}
+
+
+namespace {
+
+bool voxel_opaque(const VrSpritePixels& px, int x, int y) {
+    if (x < 0 || y < 0 || x >= px.width || y >= px.height) return false;
+    const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(px.width) + static_cast<size_t>(x)) * 4u;
+    if (idx + 3u >= px.rgba.size()) return false;
+    return px.rgba[idx + 3u] >= 128u;
+}
+
+bool voxel_bounds(const VrSpritePixels& px, int& min_x, int& max_x, int& min_y, int& max_y) {
+    if (px.width <= 0 || px.height <= 0 || px.rgba.size() < static_cast<size_t>(px.width) * static_cast<size_t>(px.height) * 4u) {
+        return false;
+    }
+    min_x = px.width;
+    min_y = px.height;
+    max_x = -1;
+    max_y = -1;
+    for (int y = 0; y < px.height; ++y) {
+        for (int x = 0; x < px.width; ++x) {
+            if (voxel_opaque(px, x, y)) {
+                min_x = std::min(min_x, x);
+                max_x = std::max(max_x, x);
+                min_y = std::min(min_y, y);
+                max_y = std::max(max_y, y);
+            }
+        }
+    }
+    return max_x >= min_x && max_y >= min_y;
+}
+
+// Emits a single extruded voxel cell in arbitrary local basis (u_axis, v_axis, w_axis),
+// culling every internal face shared with an adjacent opaque pixel.
+void emit_voxel_cell(std::vector<VrVertex>& out,
+                     const VrSpritePixels& px, int x, int y,
+                     float u0, float u1, float v0, float v1, float w0, float w1,
+                     const float org[3], const float ux[3], const float vx[3], const float wx[3]) {
+    const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(px.width) + static_cast<size_t>(x)) * 4u;
+    const float r = static_cast<float>(px.rgba[idx + 0u]) / 255.0f;
+    const float g = static_cast<float>(px.rgba[idx + 1u]) / 255.0f;
+    const float b = static_cast<float>(px.rgba[idx + 2u]) / 255.0f;
+
+    auto pt = [&](float u, float v, float w, float p[3]) {
+        p[0] = org[0] + ux[0] * u + vx[0] * v + wx[0] * w;
+        p[1] = org[1] + ux[1] * u + vx[1] * v + wx[1] * w;
+        p[2] = org[2] + ux[2] * u + vx[2] * v + wx[2] * w;
+    };
+    auto quad = [&](float au, float av, float aw,
+                    float bu, float bv, float bw,
+                    float cu, float cv, float cw,
+                    float du, float dv, float dw,
+                    const float n[3], float shade) {
+        float a[3], bb[3], c[3], d[3];
+        pt(au, av, aw, a);
+        pt(bu, bv, bw, bb);
+        pt(cu, cv, cw, c);
+        pt(du, dv, dw, d);
+        push_quad(out,
+                  a[0], a[1], a[2],
+                  bb[0], bb[1], bb[2],
+                  c[0], c[1], c[2],
+                  d[0], d[1], d[2],
+                  n[0], n[1], n[2],
+                  r * shade, g * shade, b * shade);
+    };
+
+    const float nw[3] = {wx[0], wx[1], wx[2]};
+    const float pw[3] = {-wx[0], -wx[1], -wx[2]};
+    // +W and -W front/back faces are always exterior for a 1-layer extruded sprite.
+    quad(u0, v0, w1, u1, v0, w1, u1, v1, w1, u0, v1, w1, nw, 1.00f);
+    quad(u1, v0, w0, u0, v0, w0, u0, v1, w0, u1, v1, w0, pw, 0.92f);
+
+    if (!voxel_opaque(px, x + 1, y)) {
+        quad(u1, v0, w1, u1, v0, w0, u1, v1, w0, u1, v1, w1, ux, 0.88f);
+    }
+    if (!voxel_opaque(px, x - 1, y)) {
+        const float nu[3] = {-ux[0], -ux[1], -ux[2]};
+        quad(u0, v0, w0, u0, v0, w1, u0, v1, w1, u0, v1, w0, nu, 0.86f);
+    }
+    if (!voxel_opaque(px, x, y - 1)) {
+        quad(u0, v1, w1, u1, v1, w1, u1, v1, w0, u0, v1, w0, vx, 0.96f);
+    }
+    if (!voxel_opaque(px, x, y + 1)) {
+        const float nv[3] = {-vx[0], -vx[1], -vx[2]};
+        quad(u0, v0, w0, u1, v0, w0, u1, v0, w1, u0, v0, w1, nv, 0.80f);
+    }
+}
+
+}  // namespace
+
+std::vector<VrVertex> build_voxel_sword_mesh(const VrSpritePixels& px) {
+    std::vector<VrVertex> v;
+    int min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+    if (!voxel_bounds(px, min_x, max_x, min_y, max_y)) return v;
+
+    const int bw = max_x - min_x + 1;
+    const int bh = max_y - min_y + 1;
+    const int longest = std::max(bw, bh);
+    const float cell = 0.54f / static_cast<float>(std::max(longest, 1));
+    const float half_w = 0.011f;
+
+    // Orient sprite so its top (min_y) points forward along -Z (blade tip) and grip sits in Link's right hand.
+    // u_axis = +X (blade width), v_axis = -Z (pommel -> blade tip), w_axis = +Y (blade thickness).
+    const float org[3] = {0.0f, 0.012f, 0.07f};
+    const float ux[3] = {1.0f, 0.0f, 0.0f};
+    const float vx[3] = {0.0f, 0.0f, -1.0f};
+    const float wx[3] = {0.0f, 1.0f, 0.0f};
+    const float cx = static_cast<float>(min_x + max_x + 1) * 0.5f;
+
+    v.reserve(static_cast<size_t>(bw * bh) * 18u);
+    for (int y = min_y; y <= max_y; ++y) {
+        const float v0 = static_cast<float>(max_y - y) * cell;
+        const float v1 = v0 + cell;
+        for (int x = min_x; x <= max_x; ++x) {
+            if (!voxel_opaque(px, x, y)) continue;
+            const float u0 = (static_cast<float>(x) - cx) * cell;
+            const float u1 = u0 + cell;
+            emit_voxel_cell(v, px, x, y, u0, u1, v0, v1, -half_w, half_w, org, ux, vx, wx);
+        }
+    }
+    return v;
+}
+
+std::vector<VrVertex> build_voxel_shield_mesh(const VrSpritePixels& px) {
+    std::vector<VrVertex> v;
+    int min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+    if (!voxel_bounds(px, min_x, max_x, min_y, max_y)) return v;
+
+    const int bw = max_x - min_x + 1;
+    const int bh = max_y - min_y + 1;
+    const int longest = std::max(bw, bh);
+    const float cell = 0.28f / static_cast<float>(std::max(longest, 1));
+    const float half_w = 0.013f;
+
+    // Mount on Link's left forearm facing outward (-X): u_axis = +Z (width along forearm), v_axis = +Y (up), w_axis = -X (outward).
+    const float org[3] = {-0.078f, 0.01f, 0.02f};
+    const float ux[3] = {0.0f, 0.0f, 1.0f};
+    const float vx[3] = {0.0f, 1.0f, 0.0f};
+    const float wx[3] = {-1.0f, 0.0f, 0.0f};
+    const float cx = static_cast<float>(min_x + max_x + 1) * 0.5f;
+    const float cy = static_cast<float>(min_y + max_y + 1) * 0.5f;
+
+    v.reserve(static_cast<size_t>(bw * bh) * 18u);
+    for (int y = min_y; y <= max_y; ++y) {
+        const float v0 = (cy - static_cast<float>(y + 1)) * cell;
+        const float v1 = v0 + cell;
+        for (int x = min_x; x <= max_x; ++x) {
+            if (!voxel_opaque(px, x, y)) continue;
+            const float u0 = (static_cast<float>(x) - cx) * cell;
+            const float u1 = u0 + cell;
+            emit_voxel_cell(v, px, x, y, u0, u1, v0, v1, -half_w, half_w, org, ux, vx, wx);
+        }
     }
     return v;
 }

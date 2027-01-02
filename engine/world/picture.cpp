@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/vr_state.h"
 #include "world/world.h"
 
 namespace beyond {
@@ -66,7 +67,7 @@ void Picture::draw(int64_t time) {
     if (time < began_) began_ = time;
     time_ = time - began_;
     view_window();
-    drawing_.graphics.clear(kBlack);
+    drawing_.graphics.clear(VrState::get().active ? 0x00000000 : kBlack);
     draw_frame();
     view_window();
     drawing_.graphics.end_picture();
@@ -81,7 +82,9 @@ void Picture::draw_frame() {
     if (!run_events(kPreDraw) || !draw_views()) return;
     view_window();
     if (!run_events(kPostDraw)) return;
-    if (shows_application_surface) copy_application_surface();
+    const VrState& vr = VrState::get();
+    const bool vr_transparent_hud = vr.active && vr.rendered_world && !vr.in_game_menu && !vr.in_title_menu && !vr.in_dialogue;
+    if (shows_application_surface && !vr_transparent_hud) copy_application_surface();
     view_gui();
     for (const int number : {kDrawGuiBegin, kDrawGui, kDrawGuiEnd}) {
         if (!run_events(number)) return;

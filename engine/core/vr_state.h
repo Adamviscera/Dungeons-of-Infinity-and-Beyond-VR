@@ -5,12 +5,27 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace beyond {
 
 enum class VrCameraMode : int {
     kBehindLink = 0,   // Directly behind Link (centered, no shoulder offset)
     kFirstPerson = 1,  // First-person from Link's eyes (hero sprite hidden)
+};
+
+enum class VrHudMode : int {
+    kHybrid = 0,      // Left-wrist diegetic HUD + lower-peripheral pulse on damage/pickups
+    kWrist = 1,       // Left-wrist diegetic HUD only
+    kPeripheral = 2,  // Always-on subtle lower-peripheral HUD
+    kOff = 3,         // Gameplay HUD hidden (menus/dialogs/Game Over still shown)
+};
+
+struct VrSpritePixels {
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> rgba;
+    uint32_t version = 0;
 };
 
 enum class VrEquippedItem : int {
@@ -86,10 +101,11 @@ struct VrComfortSettings {
     int haptics_level = 2;          // Touch Plus haptics strength: 0 = Off, 1 = Medium (60%), 2 = Full (100%)
     int refresh_rate_hz = 90;       // Target Quest display refresh rate: 72 or 90 Hz
     bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
-    int quick_menu_cursor = 0;      // Selected row in VR Settings menu (0..8)
+    int quick_menu_cursor = 0;      // Selected row in VR Settings menu
     bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu
-    bool dark_alttp_art = false;      // Moody ALttP dark-fantasy grading (Original default until reworked)
+    bool dark_alttp_art = false;      // Moody ALttP dark-fantasy grading
     bool vr_natural_controls = true;  // True = VR Natural (trigger attack/shield), False = Classic Gamepad
+    VrHudMode fp_hud_mode = VrHudMode::kHybrid;  // First-person VR HUD mode (Hybrid / Wrist / Peripheral / Off)
 #if defined(BEYOND_VR_DEV_CHEATS)
     bool cheat_infinite_hearts = false;  // Temporary QA cheat: full hearts / no heart loss
     bool cheat_infinite_items = false;   // Temporary QA cheat: 99 bombs, 99 arrows, full magic
@@ -102,9 +118,6 @@ struct VrCallbacks {
     // Acquire and bind the stereo eye swapchain FBO (eye = 0 left, 1 right).
     uint32_t (*begin_eye)(void* user, int eye, int* out_width, int* out_height) = nullptr;
     void (*end_eye)(void* user, int eye) = nullptr;
-    // Acquire and bind the 2D HUD / menu Quad Layer swapchain FBO.
-    uint32_t (*begin_hud)(void* user, int* out_width, int* out_height) = nullptr;
-    void (*end_hud)(void* user) = nullptr;
     // Trigger Touch Plus controller haptics (left/right amplitude 0..1, duration in seconds).
     void (*apply_haptics)(void* user, float left, float right, float seconds) = nullptr;
 };
@@ -126,6 +139,11 @@ struct VrState {
     VrCameraMode mode = VrCameraMode::kFirstPerson;
     VrEquippedItem equipped_item = VrEquippedItem::kDefault;
     int player_hearts = -1;         // Populated by HdView when available (-1 = unknown)
+    int player_magic = -1;
+    int player_rupees = -1;
+    int player_keys = -1;
+    VrSpritePixels voxel_sword;     // Native equipped sword sprite pixels for 3D voxel extrusion
+    VrSpritePixels voxel_shield;    // Native equipped shield sprite pixels for 3D voxel extrusion
 
     float snap_yaw_deg = 0.0f;      // Accumulated right-stick snap/smooth turn yaw in degrees
     float base_yaw_deg = 0.0f;      // Recentered HMD yaw offset in degrees

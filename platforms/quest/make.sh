@@ -44,7 +44,7 @@ if [ -f lib/arm64-v8a/libmain.so ]; then
         "$STRIP_BIN" --strip-unneeded lib/arm64-v8a/libmain.so || true
     fi
 fi
-touch -d 2026-01-01T00:00:00Z classes.dex lib/*/*.so
+# Preserve real build timestamps so Android/Adreno invalidates stale OpenGL shader caches on install.
 TZ=UTC zip -q -X -9 whole.apk classes.dex lib/*/*.so
 zipalign -P 16 -f 4 whole.apk aligned.apk
 

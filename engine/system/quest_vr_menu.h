@@ -14,11 +14,11 @@ class QuestVrMenu {
 public:
     static constexpr int kWidth = 960;
 #if defined(BEYOND_VR_DEV_CHEATS)
-    static constexpr int kHeight = 780;
-    static constexpr int kRowCount = 14;
+    static constexpr int kHeight = 824;
+    static constexpr int kRowCount = 15;
 #else
-    static constexpr int kHeight = 648;
-    static constexpr int kRowCount = 11;
+    static constexpr int kHeight = 692;
+    static constexpr int kRowCount = 12;
 #endif
 
     // Adjusts the setting on `row` (0..kRowCount-1) in direction `dir` (+1 or -1).

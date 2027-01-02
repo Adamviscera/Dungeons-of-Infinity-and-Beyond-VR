@@ -44,6 +44,9 @@ void Graphics::make_texture(Texture& texture, const void* pixels, bool has_room)
     set_pixels(texture, pixels);
     if (!texture.has_smaller) return;
     gl_.GenerateMipmap(gl::kTexture2D);
+    if (gl_.max_anisotropy > 1.0f) {
+        gl_.TexParameterf(gl::kTexture2D, gl::kTextureMaxAnisotropyExt, gl_.max_anisotropy);
+    }
     texture.sampling = kUnknown;
 }
 
@@ -126,6 +129,9 @@ void Graphics::add_smaller(int texture) {
     draw_after_all(slot);
     bind_texture(0, one.name);
     gl_.GenerateMipmap(gl::kTexture2D);
+    if (gl_.max_anisotropy > 1.0f) {
+        gl_.TexParameterf(gl::kTexture2D, gl::kTextureMaxAnisotropyExt, gl_.max_anisotropy);
+    }
     one.has_smaller = true;
     one.sampling = kUnknown;
 }

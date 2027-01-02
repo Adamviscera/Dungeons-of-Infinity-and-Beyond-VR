@@ -537,10 +537,11 @@ void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
     space.right = {1, 0, 0};
     space.down = {0, -1, 0};
     space.out = {0, 0, -1};
-    space.light = 0.72;
+    // Pull VR ceilings naturally into atmospheric shadow overhead so torch & lantern light shine below.
+    space.light = 0.34;
     space.light_out = 0.0;
     space.light_down = 0.0;
-    space.least = 0.24;
+    space.least = 0.06;
     space.whole = true;
 
     Modeller model(space, site.fine, storey.corners);
@@ -556,7 +557,7 @@ void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
         for (int c = 0; c < cols; c++) {
             const double lx0 = c * dx, lx1 = (c + 1) * dx;
             const double dice = static_cast<double>(((r * 13 + c * 7) % 11)) / 10.0 - 0.5;
-            const double shade = ((r + c) % 2 == 0) ? 0.68 : 0.62;
+            const double shade = ((r + c) % 2 == 0) ? 0.42 : 0.36;
             Modeller::Paint slab = tinted(site.kind, own_paint(site.kind, shade), dice);
             slab.foot = 1;
             model.surface(1, 1, slab, [&](double a, double b) {
@@ -566,7 +567,7 @@ void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
     }
 
     // Structural stone cross-beams along bay seams for depth and framing
-    Modeller::Paint beam = wall_paint(site.kind, 1, 0.54);
+    Modeller::Paint beam = wall_paint(site.kind, 1, 0.30);
     beam.foot = 1;
     constexpr double kHalfBeam = 2.2;
     constexpr double kDrop = 2.6;
@@ -636,8 +637,12 @@ bool StoreyBuilder::step() {
             if (goes_on) break;
             if (hall_.surround) (hall_.outside ? hall_.outside : back_walls)(site_, corners);
             storey_.mass = count();
-            if (hall_.surround) (hall_.close ? hall_.close : close_walls)(site_, corners);
-            corners.insert(corners.end(), seam_.begin(), seam_.end());
+            if (!VrState::get().active) {
+                if (hall_.surround) (hall_.close ? hall_.close : close_walls)(site_, corners);
+                corners.insert(corners.end(), seam_.begin(), seam_.end());
+            } else {
+                seam_.clear();
+            }
             first_ = count();
             part_ = 0;
             stage_ = hall_.raise ? kWalls : kEdges;

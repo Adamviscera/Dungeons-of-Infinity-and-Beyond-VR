@@ -70,6 +70,8 @@ using GlText = const uint8_t*;  // the lists below need one word for it
     X(void, ShaderSource, (uint32_t shader, int count, const char* const* texts, const int* lengths)) \
     X(void, TexImage2D, (uint32_t target, int level, int form, int width, int height, int border, uint32_t format, uint32_t type, const void* pixels)) \
     X(void, TexParameteri, (uint32_t target, uint32_t what, int value)) \
+    X(void, TexParameterf, (uint32_t target, uint32_t what, float value)) \
+    X(void, GetFloatv, (uint32_t what, float* values)) \
     X(void, TexSubImage2D, (uint32_t target, int level, int x, int y, int width, int height, uint32_t format, uint32_t type, const void* pixels)) \
     X(void, Uniform1fv, (int place, int count, const float* values)) \
     X(void, Uniform2fv, (int place, int count, const float* values)) \
@@ -125,6 +127,7 @@ struct OpenGL {
 
     // Whether shaders are translated on the side while the program goes on (KHR_parallel_shader_compile).
     bool on_the_side = false;
+    float max_anisotropy = 1.0f;
 
     // Take a translated program out and put it in again (OES_get_program_binary). Not every system has them.
     void(BEYOND_GL_CALL* GetProgramBinary)(uint32_t program, int room, int* length, uint32_t* format, void* code) = nullptr;
@@ -153,6 +156,7 @@ constexpr uint32_t kTexture2D = 0x0DE1, kTexture0 = 0x84C0, kRgb = 0x1907, kRgba
 constexpr uint32_t kHalfFloat = 0x140B, kRgbaHalfFloats = 0x881A;  // these two are of OpenGL ES 3
 constexpr uint32_t kMagFilter = 0x2800, kMinFilter = 0x2801, kWrapS = 0x2802, kWrapT = 0x2803;
 constexpr int kNearest = 0x2600, kLinear = 0x2601, kLinearMipmapLinear = 0x2703, kRepeat = 0x2901, kClampToEdge = 0x812F;
+constexpr uint32_t kTextureMaxAnisotropyExt = 0x84FE, kMaxTextureMaxAnisotropyExt = 0x84FF;
 constexpr uint32_t kArrayBuffer = 0x8892, kIndexBuffer = 0x8893, kStreamDraw = 0x88E0, kStaticDraw = 0x88E4;
 constexpr uint32_t kFramebuffer = 0x8D40, kColourAttachment = 0x8CE0, kFramebufferComplete = 0x8CD5, kFramebufferBinding = 0x8CA6;
 constexpr uint32_t kColourBuffer = 0x4000;

@@ -53,7 +53,7 @@ HdView::HdView(World& world, Drawing& drawing, Picture& picture, HdView* first)
       third_view_(world.memory.names.number("NovaThirdView")), third_flight_(world.memory.names.number("NovaThirdFlight")),
       third_x_(world.memory.names.number("NovaThirdAtX")), third_y_(world.memory.names.number("NovaThirdAtY")),
       third_through_(world.memory.names.number("NovaThirdThrough")), third_door_(world.memory.names.number("NovaThirdDoor")),
-      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
+      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), link_death_(find_object(world.game, "oLinkDeath")), fade_to_game_over_(world.memory.names.number("FadeToGameOver")), game_over_(world.memory.names.number("GameOver")), show_menu_(world.memory.names.number("ShowMenu")), facing_name_(world.memory.names.number("Facing")), in_door_facing_name_(world.memory.names.number("InDoor_Facing")), index_name_(world.memory.names.number("Index")), sword_sprite_(find_sprite(world.game, "sItem_Sword_Inventory") >= 0 ? find_sprite(world.game, "sItem_Sword_Inventory") : find_sprite(world.game, "sItem_Sword")), shield_sprite_(find_sprite(world.game, "sItem_Shield")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
     game_view_.aim(1);
     scene_.camera = game_view_;
     watch_.on = true;
@@ -79,9 +79,19 @@ HdView::~HdView() {
 double HdView::global(Name name, double otherwise) const { return read_number(world_.scripts.globals().find(name), otherwise); }
 
 bool HdView::is_game_menu_open() const {
-    // Only treat full-screen UI screens as floating flat menus; dialogs (chests, NPCs, signs) float transparently in-world.
-    return world_.first(menu_game_) || world_.first(inventory_) || world_.first(map_obj_) ||
-           world_.first(chess_board_);
+    // Route full-screen UI screens (pause, inventory, map, chess, and Game Over) to the floating VR quad layer.
+    if (world_.first(menu_game_) || world_.first(inventory_) || world_.first(map_obj_) ||
+        world_.first(chess_board_)) {
+        return true;
+    }
+    if (Instance* const death = world_.first(link_death_)) {
+        if (read_number(death->find(fade_to_game_over_), 0.0) > 0.5 ||
+            read_number(death->find(game_over_), 0.0) > 0.5 ||
+            read_number(death->find(show_menu_), 0.0) > 0.5) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void HdView::sync_vr_globals() {
@@ -96,19 +106,86 @@ void HdView::sync_vr_globals() {
                                 : static_cast<double>(vr.snap_yaw_deg);
     const double norm_yaw = std::fmod(std::fmod(move_yaw, 360.0) + 360.0, 360.0);
     globals.set(third_turn_, Value(norm_yaw));
-    globals.set(vr_world_name_, Value((!is_game_menu_open()) ? 1.0 : 0.0));
+    const bool menu_open = is_game_menu_open();
+    globals.set(vr_world_name_, Value((!menu_open) ? 1.0 : 0.0));
 
-    // Sync player hearts for VR damage/low-health haptics and apply optional temporary QA dev cheats.
+    // In first-person VR, keep Link's logical GML Facing aligned with the headset yaw so
+    // backpedaling or strafing never turns Link around when carrying/throwing pots or attacking.
+    if (vr.mode == VrCameraMode::kFirstPerson && !menu_open && !world_.first(link_death_)) {
+        if (Instance* const link = world_.first(things_.link())) {
+            if (read_number(link->find(in_door_facing_name_), 0.0) <= 0.5) {
+                // GML macros: UP=1 (0 deg), RIGHT=4 (90 deg), DOWN=2 (180 deg), LEFT=3 (270 deg)
+                const int cardinal = (norm_yaw >= 45.0 && norm_yaw < 135.0) ? 4
+                                   : (norm_yaw >= 135.0 && norm_yaw < 225.0) ? 2
+                                   : (norm_yaw >= 225.0 && norm_yaw < 315.0) ? 3
+                                   : 1;
+                link->set(facing_name_, Value(static_cast<double>(cardinal)));
+            }
+        }
+    }
+
+    // Sync player stats for VR haptics / Hybrid HUD pulse and extract native sword/shield sprites for 3D voxel extrusion.
     const Value* inv_val = globals.find(world_.memory.names.number("Inventory"));
     Struct* inv = inv_val ? inv_val->structure() : nullptr;
     const Value* items_val = inv ? inv->find(world_.memory.names.number("ItemData")) : nullptr;
     Array* items = items_val ? items_val->array() : nullptr;
     const Name amount_name = world_.memory.names.number("Amount");
-    if (items && items->values.size() > 40) {
+    if (items && items->values.size() > 44) {
+        VrState& vr_mut = VrState::get();
         if (Struct* heart = items->values[17].structure()) {
             const Value* hv_val = heart->find(amount_name);
             if (hv_val && hv_val->is_number()) {
-                VrState::get().player_hearts = static_cast<int>(std::lround(read_number(hv_val, -1.0)));
+                vr_mut.player_hearts = static_cast<int>(std::lround(read_number(hv_val, -1.0)));
+            }
+        }
+        if (Struct* magic = items->values[26].structure()) {
+            const Value* mv_val = magic->find(amount_name);
+            if (mv_val && mv_val->is_number()) {
+                vr_mut.player_magic = static_cast<int>(std::lround(read_number(mv_val, -1.0)));
+            }
+        }
+        if (Struct* rupee = items->values[40].structure()) {
+            const Value* rv_val = rupee->find(amount_name);
+            if (rv_val && rv_val->is_number()) {
+                vr_mut.player_rupees = static_cast<int>(std::lround(read_number(rv_val, -1.0)));
+            }
+        }
+        if (Struct* key = items->values[20].structure()) {
+            const Value* kv_val = key->find(amount_name);
+            if (kv_val && kv_val->is_number()) {
+                vr_mut.player_keys = static_cast<int>(std::lround(read_number(kv_val, -1.0)));
+            }
+        }
+        if (sword_sprite_ >= 0) {
+            int sword_idx = 0;
+            if (Struct* sw = items->values[44].structure()) {
+                sword_idx = std::max(0, static_cast<int>(std::lround(read_number(sw->find(index_name_), 0.0))));
+            }
+            if (sword_idx != cached_sword_index_) {
+                Pixels px;
+                if (drawing_.read_picture(sword_sprite_, static_cast<double>(sword_idx), px) && px.width > 0 && px.height > 0) {
+                    vr_mut.voxel_sword.width = px.width;
+                    vr_mut.voxel_sword.height = px.height;
+                    vr_mut.voxel_sword.rgba = std::move(px.rgba);
+                    vr_mut.voxel_sword.version++;
+                    cached_sword_index_ = sword_idx;
+                }
+            }
+        }
+        if (shield_sprite_ >= 0) {
+            int shield_idx = 0;
+            if (Struct* sh = items->values[41].structure()) {
+                shield_idx = std::max(0, static_cast<int>(std::lround(read_number(sh->find(index_name_), 0.0))));
+            }
+            if (shield_idx != cached_shield_index_) {
+                Pixels px;
+                if (drawing_.read_picture(shield_sprite_, static_cast<double>(shield_idx), px) && px.width > 0 && px.height > 0) {
+                    vr_mut.voxel_shield.width = px.width;
+                    vr_mut.voxel_shield.height = px.height;
+                    vr_mut.voxel_shield.rgba = std::move(px.rgba);
+                    vr_mut.voxel_shield.version++;
+                    cached_shield_index_ = shield_idx;
+                }
             }
         }
 #if defined(BEYOND_VR_DEV_CHEATS)
@@ -887,6 +964,28 @@ void HdView::end() {
     effects_.end(stands_, heroes_, time_);
     remember();
     lighting_.guests = effects_.lamps();
+    {
+        const VrState& vr_lamp = VrState::get();
+        if (vr_lamp.active && vr_lamp.mode == VrCameraMode::kFirstPerson && rooms_.current()) {
+            if (const Instance* const link = world_.first(things_.link())) {
+                const bool holding_lantern = (vr_lamp.equipped_item == VrEquippedItem::kLantern);
+                const float flicker = 0.94f + 0.06f * std::sin(static_cast<float>(time_) * 0.21f) * std::cos(static_cast<float>(time_) * 0.37f);
+                const float gain = (holding_lantern ? 1.18f : 0.86f) * flicker;
+                const float floor_z = static_cast<float>(rooms_.is_low(link->x, link->y) ? kLowerFloor : 0.0);
+                Lamp lantern{};
+                lantern.x = static_cast<float>(link->x);
+                lantern.y = static_cast<float>(link->y);
+                lantern.z = floor_z + 13.0f;
+                lantern.reach = holding_lantern ? 136.0f : 96.0f;
+                lantern.colour = {0.96f * gain, 0.64f * gain, 0.30f * gain};
+                lantern.halo = holding_lantern ? 0.12f : 0.04f;
+                lantern.flame = true;
+                lantern.worn = 0;  // Owned by player 0 so Link never casts a dark shadow wedge on himself
+                lantern.burns = 1.0f;
+                lighting_.guests.push_back({-201, lantern, holding_lantern ? 1.0f : 0.72f, 0.0f});
+            }
+        }
+    }
     lighting_.see_over(game_view_.rim());
     lighting_.turn_to(from_behind_ ? scene_.camera.turn() : 0);
     lighting_.update(place_x_, place_y_, time_, staging_.stage(), passed_);
@@ -937,25 +1036,7 @@ void HdView::end() {
         vr.in_game_menu = menu_open;
         vr.in_dialogue = dialogue_open;
     }
-    if (vr.active && vr.should_render && vr.callbacks.begin_hud && vr.rendered_world && !menu_open && !dialogue_open) {
-        int hw = 0, hh = 0;
-        const uint32_t hud_fb = vr.callbacks.begin_hud(vr.callbacks.user, &hw, &hh);
-        if (hud_fb && hw > 0 && hh > 0) {
-            const uint32_t prev_fb = graphics_.window_framebuffer();
-            const int prev_w = graphics_.window_width();
-            const int prev_h = graphics_.window_height();
-            const Rectangle own = own_picture();
-            graphics_.push_external_target(hud_fb, hw, hh);
-            graphics_.set_view(own.left, own.top, own.right - own.left, own.bottom - own.top, {0, 0, hw, hh});
-            graphics_.clear(0x00000000);
-            for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
-            graphics_.pop_external_target(prev_fb, prev_w, prev_h);
-            vr.callbacks.end_hud(vr.callbacks.user);
-            vr.rendered_hud = true;
-        }
-    } else {
-        for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
-    }
+    for (const Graphics::Recording& drawing : over_) graphics_.draw_recording(drawing, {});
     graphics_.release_recordings();
 }
 
@@ -1541,6 +1622,14 @@ void HdView::draw_rooms(float early) {
                         adj_head_y = safe_y;
                     }
                 }
+                if (hits_wall(rig_x + adj_head_x, rig_y + adj_head_y)) {
+                    Walls::Place safe;
+                    const double cx = rig_x + adj_head_x, cy = rig_y + adj_head_y;
+                    if (rooms_.stand_off(cx, cy, rooms_.is_low(cx, cy), safe)) {
+                        adj_head_x = safe.x - rig_x;
+                        adj_head_y = safe.y - rig_y;
+                    }
+                }
             }
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
@@ -1560,6 +1649,13 @@ void HdView::draw_rooms(float early) {
                 const double eye_ipd_y = static_cast<double>(ep.world_offset_y) * world_scale - head_off_y;
                 ef.x = rig_x + adj_head_x + eye_ipd_x;
                 ef.y = rig_y + adj_head_y + eye_ipd_y;
+                if (fp_link && !is_outdoors && !chest_scene) {
+                    double ewd = 0.0;
+                    if (!rooms_.find_way(ef.x, ef.y, ewd) && rooms_.is_wall(ef.x, ef.y)) {
+                        ef.x = rig_x + adj_head_x;
+                        ef.y = rig_y + adj_head_y;
+                    }
+                }
                 ef.z = std::max(rig_z + static_cast<double>(ep.world_offset_z) * world_scale, (fp_link ? fp_floor_z : scene_.around_z) + 6.0);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);

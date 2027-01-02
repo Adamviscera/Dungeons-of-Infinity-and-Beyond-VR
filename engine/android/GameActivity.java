@@ -3,7 +3,10 @@ package io.github.saschb2b.beyond;
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import android.content.pm.ActivityInfo;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import java.io.File;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.net.wifi.WifiManager;
@@ -91,7 +94,37 @@ public final class GameActivity extends SDLActivity {
      * A thumb that comes down at an edge and slides inwards is a gesture of the system: its bars come over the game, and the next one means "back". While
      * they are away, a game may keep the edges for itself. A swipe from the lower edge still belongs to the system.
      */
+    private static void deleteTree(File node) {
+        if (node == null || !node.exists()) return;
+        File[] children = node.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        node.delete();
+    }
+
+    /** Purges Adreno/Android OpenGL shader caches before SDL/EGL init whenever the installed APK changes. */
+    private void clearStaleShaderCacheIfUpdated() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            File apk = new File(getApplicationInfo().sourceDir);
+            String sig = info.lastUpdateTime + ":" + apk.length();
+            SharedPreferences prefs = getSharedPreferences("beyond_vr_cache", MODE_PRIVATE);
+            if (!sig.equals(prefs.getString("apk_sig", ""))) {
+                File codeCache = getCodeCacheDir();
+                if (codeCache != null && codeCache.exists()) {
+                    File[] entries = codeCache.listFiles();
+                    if (entries != null) {
+                        for (File entry : entries) deleteTree(entry);
+                    }
+                }
+                prefs.edit().putString("apk_sig", sig).apply();
+            }
+        } catch (Throwable ignored) { }
+    }
+
     @Override protected void onCreate(Bundle state) {
+        clearStaleShaderCacheIfUpdated();
         super.onCreate(state);
         if (Build.VERSION.SDK_INT < 29 || mLayout == null) return;
         mLayout.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->

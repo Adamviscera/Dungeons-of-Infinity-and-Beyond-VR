@@ -361,7 +361,11 @@ private:
     const Name wanted_, wanted_quality_, wanted_eye_, motion_, blur_, room_, camera_x_, camera_y_, passes_, end_x_, end_y_, speed_, frame_, shown_width_, shown_height_, shown_left_, shown_top_, around_, extended_view_, leaves_, curtain_, width_, height_, palette_,
         third_, third_turn_, third_down_, third_away_, third_high_, third_view_, third_flight_, third_x_, third_y_, third_through_, third_door_, third_holds_, third_side_, third_talks_, third_off_, third_shoulder_, paused_, vr_world_name_, link_state_name_;
     const int pond_;                    // the object of water that is not made of tiles, or -1
-    const int menu_game_, inventory_, map_obj_, dialogue_box_, chess_board_;
+    const int menu_game_, inventory_, map_obj_, dialogue_box_, chess_board_, link_death_;
+    const Name fade_to_game_over_, game_over_, show_menu_, facing_name_, in_door_facing_name_, index_name_;
+    const int sword_sprite_, shield_sprite_;
+    int cached_sword_index_ = -2;
+    int cached_shield_index_ = -2;
     bool on_ = false;
     bool is_expecting_ = false;         // Everything is open for a game that has not begun yet,
     Placing expected_;                  // which will be shown there,

@@ -122,37 +122,39 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     constexpr float kFrame = 0.55f;
     const bool dark_alttp = vr_lens.active && vr_lens.comfort.dark_alttp_art;
     const bool inside_room = from.lighting.between_walls() > 0.5;
-    const float look_glow = vr_lens.active ? mood.glow * 0.25f : mood.glow;
-    const float base_corners = vr_lens.active ? mood.corners * 0.45f : mood.corners;
-    const float look_corners = dark_alttp ? std::min(base_corners + (inside_room ? 0.15f : 0.10f), 0.72f) : base_corners;
-    const float look_sat = dark_alttp ? mood.saturation * 0.88f : mood.saturation;
-    const float look_night = dark_alttp ? std::min(mood.night + 0.12f, 1.0f) : mood.night;
+    // True atmospheric VR optics: tame bloom wash, preserve rich 3D stone/floor color saturation,
+    // and strip milky black-level lift so shadows deepen naturally under torch & first-person lantern light.
+    const float look_glow = vr_lens.active ? mood.glow * 0.14f : mood.glow;
+    const float base_corners = vr_lens.active ? mood.corners * 0.38f : mood.corners;
+    const float look_corners = dark_alttp ? std::min(base_corners + (inside_room ? 0.14f : 0.08f), 0.62f) : base_corners;
+    const float look_sat = vr_lens.active
+        ? (dark_alttp ? std::max(mood.saturation * 1.04f, 1.02f) : std::max(mood.saturation * 1.14f, 1.10f))
+        : mood.saturation;
+    const float look_night = dark_alttp ? std::min(mood.night + 0.10f, 1.0f) : mood.night;
     put(graphics_, "Look", {look_glow, look_corners, look_sat, look_night});
-    // Reduce milky black-level lift in VR so stone, shadows, and details read with crisp contrast.
-    float lift = vr_lens.active ? from.lighting.lift() * 0.45f : from.lighting.lift();
-    if (dark_alttp) {
-        lift = std::min(lift + (inside_room ? 0.14f : 0.09f), 0.65f);
-    }
+    const float lift = vr_lens.active ? from.lighting.lift() * (inside_room ? 0.10f : 0.14f) : from.lighting.lift();
     put(graphics_, "Lift", lift);
     put(graphics_, "Frame", kFrame * static_cast<float>(from.camera.low()));
-    const Colour darker = dark_alttp ? mood.darker * (from.light * 1.18f) : mood.darker * from.light;
-    const Colour brighter = dark_alttp ? (mood.brighter * 0.93f + mood.darker * -1.10f) * from.light : (mood.brighter + mood.darker * -1) * from.light;
+    const float vr_dark_scale = vr_lens.active ? (dark_alttp ? 1.26f : (inside_room ? 1.14f : 1.06f)) : 1.0f;
+    const float vr_bright_scale = vr_lens.active ? (dark_alttp ? 0.94f : 1.02f) : 1.0f;
+    const Colour darker = mood.darker * (from.light * vr_dark_scale);
+    const Colour brighter = (mood.brighter * vr_bright_scale + mood.darker * -vr_dark_scale) * from.light;
     put(graphics_, "Darker", darker);
     put(graphics_, "Brighter", brighter);
-    // Without fog between the trees a little of it lies over all of them. Dial back atmospheric haze in VR for clear optics.
+    // Dial back atmospheric haze in VR so distant rooms and torches stay crisp rather than washed out.
     const float fog = shaders_.has(ShaderSet::kFog) ? 0 : from.lighting.rain() ? 0.20f * mood.mist * static_cast<float>(from.camera.low()) : 0.10f * from.lighting.mist();
     const float raw_haze = mood.haze_strength + fog;
-    const float haze = (vr_lens.active ? raw_haze * 0.25f : raw_haze) + (dark_alttp ? (inside_room ? 0.10f : 0.07f) : 0.0f);
+    const float haze = vr_lens.active ? raw_haze * (dark_alttp ? 0.14f : 0.10f) : raw_haze;
     Colour colour = raw_haze > 0 ? (mood.haze * mood.haze_strength + mood.ambient * fog) * (1 / raw_haze) : mood.haze;
     if (dark_alttp) {
-        const Colour gloom = inside_room ? Colour{0.055f, 0.070f, 0.112f} : Colour{0.048f, 0.062f, 0.098f};
-        colour = colour * 0.55f + gloom * 0.45f;
+        const Colour gloom = inside_room ? Colour{0.035f, 0.045f, 0.075f} : Colour{0.032f, 0.042f, 0.068f};
+        colour = colour * 0.50f + gloom * 0.50f;
     }
     put(graphics_, "Haze", {colour.red, colour.green, colour.blue, std::min(haze, 0.85f)});
     if (is_around && from.far.most > 0) {
-        const Colour air_col = dark_alttp ? (from.air * 0.65f + Colour{0.045f, 0.058f, 0.092f} * 0.35f) : from.air;
-        const float far_haze = vr_lens.active ? from.far.most * 0.18f : from.far.most;
-        put(graphics_, "Haze", {air_col.red, air_col.green, air_col.blue, std::min(far_haze + (dark_alttp ? 0.06f : 0.0f), 0.90f)});
+        const Colour air_col = dark_alttp ? (from.air * 0.65f + Colour{0.035f, 0.045f, 0.075f} * 0.35f) : from.air;
+        const float far_haze = vr_lens.active ? from.far.most * 0.10f : from.far.most;
+        put(graphics_, "Haze", {air_col.red, air_col.green, air_col.blue, std::min(far_haze, 0.85f)});
     }
     put_texture(graphics_, "Soft", soft_, Graphics::kFiltered);
     put_texture(graphics_, "Air", canvases_[kWide], Graphics::kFiltered);

@@ -161,11 +161,12 @@ const char* row_label(int row) {
         case 7: return "REFRESH RATE";
         case 8: return "ART TONE";
         case 9: return "CONTROL LAYOUT";
-        case 10: return "RECENTER VIEW";
+        case 10: return "FP HUD MODE";
+        case 11: return "RECENTER VIEW";
 #if defined(BEYOND_VR_DEV_CHEATS)
-        case 11: return "DEV: INF HEARTS";
-        case 12: return "DEV: INF ITEMS";
-        case 13: return "DEV: MAX RUPEES";
+        case 12: return "DEV: INF HEARTS";
+        case 13: return "DEV: INF ITEMS";
+        case 14: return "DEV: MAX RUPEES";
 #endif
         default: return "";
     }
@@ -205,15 +206,24 @@ const char* row_value(const VrState& vr, int row, bool& is_accent) {
             is_accent = vr.comfort.vr_natural_controls;
             return vr.comfort.vr_natural_controls ? "VR NATURAL" : "CLASSIC PAD";
         case 10:
+            is_accent = (vr.comfort.fp_hud_mode != VrHudMode::kOff);
+            switch (vr.comfort.fp_hud_mode) {
+                case VrHudMode::kHybrid: return "HYBRID";
+                case VrHudMode::kWrist: return "WRIST ONLY";
+                case VrHudMode::kPeripheral: return "PERIPHERAL";
+                case VrHudMode::kOff: return "OFF";
+            }
+            return "HYBRID";
+        case 11:
             return "RECENTER NOW";
 #if defined(BEYOND_VR_DEV_CHEATS)
-        case 11:
+        case 12:
             is_accent = vr.comfort.cheat_infinite_hearts;
             return vr.comfort.cheat_infinite_hearts ? "ON (DEV)" : "OFF";
-        case 12:
+        case 13:
             is_accent = vr.comfort.cheat_infinite_items;
             return vr.comfort.cheat_infinite_items ? "ON (DEV)" : "OFF";
-        case 13:
+        case 14:
             is_accent = vr.comfort.cheat_max_rupees;
             return vr.comfort.cheat_max_rupees ? "ON (DEV)" : "OFF";
 #endif
@@ -268,17 +278,22 @@ bool QuestVrMenu::adjust_row(VrState& vr, int row, int dir) {
         case 9:
             vr.comfort.vr_natural_controls = !vr.comfort.vr_natural_controls;
             return true;
-        case 10:
+        case 10: {
+            const int cur = static_cast<int>(vr.comfort.fp_hud_mode);
+            vr.comfort.fp_hud_mode = static_cast<VrHudMode>((cur + step + 4) % 4);
+            return true;
+        }
+        case 11:
             vr.comfort.recenter_requested = true;
             return true;
 #if defined(BEYOND_VR_DEV_CHEATS)
-        case 11:
+        case 12:
             vr.comfort.cheat_infinite_hearts = !vr.comfort.cheat_infinite_hearts;
             return true;
-        case 12:
+        case 13:
             vr.comfort.cheat_infinite_items = !vr.comfort.cheat_infinite_items;
             return true;
-        case 13:
+        case 14:
             vr.comfort.cheat_max_rupees = !vr.comfort.cheat_max_rupees;
             return true;
 #endif
@@ -355,9 +370,9 @@ void QuestVrMenu::render_rgba(const VrState& vr, int hover_row, std::vector<uint
         const int pill_x = kRowX + kRowW - pill_w - 14;
         const int pill_y = ry + (kRowHeight - pill_h) / 2;
 #if defined(BEYOND_VR_DEV_CHEATS)
-        const Color pill_col = (r == 10) ? kPillAction : (r >= 11 ? (accent ? kPillDevOn : kPillOff) : (accent ? kPillOn : kPillOff));
+        const Color pill_col = (r == 11) ? kPillAction : (r >= 12 ? (accent ? kPillDevOn : kPillOff) : (accent ? kPillOn : kPillOff));
 #else
-        const Color pill_col = (r == 10) ? kPillAction : (accent ? kPillOn : kPillOff);
+        const Color pill_col = (r == 11) ? kPillAction : (accent ? kPillOn : kPillOff);
 #endif
         c.fill_rect(pill_x, pill_y, pill_w, pill_h, pill_col);
         if (is_sel) c.stroke_rect(pill_x, pill_y, pill_w, pill_h, 2, kGold);
@@ -366,7 +381,7 @@ void QuestVrMenu::render_rgba(const VrState& vr, int hover_row, std::vector<uint
         const int vx = pill_x + (pill_w - vw) / 2;
         const int vy = pill_y + (pill_h - 14) / 2;
         c.draw_text(vx, vy, val, 2, kText);
-        if (r != 10) {
+        if (r != 11) {
             c.draw_text(pill_x + 10, vy, "<", 2, kGold);
             c.draw_text(pill_x + pill_w - 20, vy, ">", 2, kGold);
         }

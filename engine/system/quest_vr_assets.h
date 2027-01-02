@@ -35,8 +35,10 @@ Mat4 mat4_yaw_y(float yaw_rad);
 void quat_to_camera_angles(float qx, float qy, float qz, float qw, float& yaw_deg, float& pitch_deg, float& roll_deg);
 float wrap_angle_deg(float deg);
 
-// Procedural 3D meshes
-std::vector<VrVertex> build_link_hand_mesh(bool is_right);
+// Procedural 3D meshes & native sprite voxel extrusion
+std::vector<VrVertex> build_link_hand_mesh(bool is_right, bool include_default_gear = true);
+std::vector<VrVertex> build_voxel_sword_mesh(const VrSpritePixels& px);
+std::vector<VrVertex> build_voxel_shield_mesh(const VrSpritePixels& px);
 std::vector<VrVertex> build_item_mesh(VrEquippedItem item);
 std::vector<VrVertex> build_laser_mesh();
 
