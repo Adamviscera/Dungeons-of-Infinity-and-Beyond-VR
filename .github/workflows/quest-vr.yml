@@ -135,7 +135,8 @@ jobs:
             export SIGN_KEYSTORE="$OUT_DIR/release.keystore"
           fi
           VER_NAME=$(grep -oP 'versionName="\K[^"]+' platforms/quest/AndroidManifest.xml || echo "0.2.1-alpha")
-          VER_CODE=$(grep -oP 'versionCode="\K[0-9]+' platforms/quest/AndroidManifest.xml || echo "3")
+          BASE_CODE=$(grep -oP 'versionCode="\K[0-9]+' platforms/quest/AndroidManifest.xml || echo "6")
+          VER_CODE=$((BASE_CODE * 1000 + GITHUB_RUN_NUMBER))
           echo "Packaging version $VER_NAME (code $VER_CODE)"
           chmod +x platforms/quest/make.sh
           platforms/quest/make.sh "$VER_NAME" "$VER_CODE"
