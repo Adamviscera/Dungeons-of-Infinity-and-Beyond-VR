@@ -59,11 +59,10 @@ void RoomModels::light(RoomModel& room, bool at_once, float passed, float most) 
     } else if (!is_there) {
         room.dark = !is_wide ? 0 : room.present > 0 ? 1 : std::max(room.dark - passed / 24, 0.0f);
         room.present = less;
-    } else if (is_wide && !VrState::get().active && room.present <= 0 && room.dark < 1) {
+    } else if (is_wide && room.present <= 0 && room.dark < 1) {
         room.dark = std::min(room.dark + passed / 6, 1.0f);
     } else {
-        const float rate = (VrState::get().active && room.relief.indoors) ? 0.25f : 0.1f;
-        room.present = std::min(room.present + rate * passed, 1.0f);
+        room.present = std::min(room.present + 0.1f * passed, 1.0f);
     }
     room.present = std::min(room.present, most);
     if (!room.relief.indoors && room.present >= 1) room.dark = 0;
@@ -165,20 +164,13 @@ bool RoomModels::is_shown(const RoomModel& model) const {
     const RoomModel* const here = current();
     const VrState& vr = VrState::get();
     if (vr.active && vr.has_player_world && here) {
-        int closest_beyond = -1;
-        double closest_d2 = 120.0 * 120.0;
         for (const Doorway& doorway : here->doorways) {
             const Door& door = doorway.door;
-            if (door.beyond < 0 || door.status != Door::kOpen || door.secret || door.veiled || door.hole) continue;
+            if (door.beyond != model.index || door.status != Door::kOpen || door.secret || door.veiled || door.hole) continue;
             const double dx = door.middle().x - static_cast<double>(vr.player_world_x);
             const double dy = door.middle().y - static_cast<double>(vr.player_world_y);
-            const double d2 = dx * dx + dy * dy;
-            if (d2 < closest_d2) {
-                closest_d2 = d2;
-                closest_beyond = door.beyond;
-            }
+            if (dx * dx + dy * dy <= 56.0 * 56.0) return true;
         }
-        if (closest_beyond == model.index) return true;
     }
     // Past the edges of the picture one sees a little more of the lower floor. Under the open sky the land goes on there.
     const double more = here && here->relief.meadow && model.relief.meadow ? 1 - kLowerFloor : 0;

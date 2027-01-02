@@ -831,7 +831,7 @@ void main() {
         gl_FragColor = shown(pixel.rgb * (Present * (1.0 - Shaded.y) / pixel.a), pixel.a) * (1.0 - Gone);
         return;
     }
-    vec3 colour = pixel.rgb * ((plain || skin.a < 0.004 ? 1.0 : skin.a * 2.0) / pixel.a);
+    vec3 colour = pixel.rgb * ((plain ? 1.0 : skin.a * 2.0) / pixel.a);
     if (plain) colour = own_stone(colour, at, normalize(facing).z, world.z - Floor);
     float sunk = plain ? 0.0 : depth_there();
     float up = world.z * 1.1 - world.y * 0.8;

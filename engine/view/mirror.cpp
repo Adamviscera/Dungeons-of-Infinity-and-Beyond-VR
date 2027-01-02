@@ -1,5 +1,4 @@
 #include "view/mirror.h"
-#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +21,7 @@ void Mirror::open(Quality quality, int wide, int high, int height, bool in_depth
     if (quality == Quality::kSmallest) return;
     constexpr int kFinest = 2;  // what is seen in water is never sharp
     has_floors_ = is_full(quality);
-    const int density = (has_floors_ && !VrState::get().active) ? std::clamp((height + high) / (2 * high), 1, kFinest) : 1;
+    const int density = has_floors_ ? std::clamp((height + high) / (2 * high), 1, kFinest) : 1;
     width_ = wide * density;
     height_ = high * density;
     canvas_ = has_floors_ ? graphics_.add_surface(2 * width_, 2 * height_) : graphics_.add_surface(width_, height_);

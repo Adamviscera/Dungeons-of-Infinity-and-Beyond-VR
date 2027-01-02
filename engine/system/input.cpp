@@ -7,6 +7,7 @@
 
 #include "core/vr_state.h"
 #include "system/platform.h"
+#include "system/quest_xr.h"
 #include "system/vita.h"
 #include "system/window.h"
 
@@ -73,6 +74,7 @@ void Input::begin_step(int64_t step) {
     tapped_beside_ = held.beside || pointers.pressed(0, Pointers::kLeft);
     if (VrState::get().active) {
         touch.show_never();
+        QuestXR::instance().poll_input();
         controllers.set_quest(VrState::get().input);
         controllers.set_touch(false, {});
     } else {
@@ -163,6 +165,7 @@ void Input::play_mouse(int64_t step) {
 
 bool Input::take_press() {
     if (VrState::get().active) {
+        QuestXR::instance().poll_input();
         controllers.set_quest(VrState::get().input);
     }
     bool any = finger_came_ || goes_back_ || lost_;

@@ -75,7 +75,6 @@ private:
 #endif
     Source source_;
     std::atomic<uint32_t> device_{0};        // SDL's number, 0 for none
-    std::atomic<bool> vr_muted_{false};      // Paused while Quest OpenXR session is unfocused (VRC audio focus)
     int rate_ = 0, block_ = 0;
     bool floats_ = false;
     bool started_ = false;                   // SDL's audio part

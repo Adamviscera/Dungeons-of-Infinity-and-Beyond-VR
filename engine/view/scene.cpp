@@ -85,7 +85,7 @@ void Scene::open(Quality quality) {
     shadows_.open(quality, atlas);
     light_map_.open(quality, FloorPair::size(atlas));
     structure_.open(quality, atlas);
-    if (!VrState::get().active) ground_fog_.open(quality);
+    ground_fog_.open(quality);
 }
 
 bool Scene::prepare(const Size& size) {
@@ -278,7 +278,7 @@ void Scene::lay(const Frame& frame, const Contents& contents) {
     if (!contents.same_flat) finish_flat(contents);
     figures_.draw(contents.stands, camera, contents.lighting.mood().ambient);
     follow(contents);
-    if (!VrState::get().active) ground_fog_.step(frame, contents.time, passed_, contents.effects.stirs());
+    ground_fog_.step(frame, contents.time, passed_, contents.effects.stirs());
     // A picture that stays does not keep the light of lightning.
     if (!is_full(quality_)) {
         plants_.draw_for({frame.density, contents.rows > 0 ? contents.rows : size_.height, contents.lighting.wet(), rooms_.floor(), contents.lighting.snows(), contents.lighting.season()});
@@ -604,7 +604,7 @@ void Scene::draw_around(const Frame& frame, const Contents& contents) {
         frame.lighting.spots.draw_on_floor(graphics_, shaders_, camera);
         draw_mist(frame);
     }
-    if (!VrState::get().active) {
+    {
         const InDepth drifts(graphics_, kSeenThrough);
         ground_fog_.draw_around(frame);
     }

@@ -235,6 +235,15 @@ Mat4 mat4_proj_from_fov(float angle_left, float angle_right, float angle_up, flo
     return p;
 }
 
+Mat4 mat4_yaw_y(float yaw_rad) {
+    const float c = std::cos(yaw_rad), s = std::sin(yaw_rad);
+    Mat4 r{};
+    r.m[0] = c;
+    r.m[2] = -s;
+    r.m[8] = s;
+    r.m[10] = c;
+    return r;
+}
 
 void quat_to_camera_angles(float qx, float qy, float qz, float qw, float& yaw_deg, float& pitch_deg, float& roll_deg) {
     const float fx = -2.0f * (qx * qz + qw * qy);
@@ -304,6 +313,49 @@ std::vector<VrVertex> build_link_hand_mesh(bool is_right) {
     return v;
 }
 
+std::vector<VrVertex> build_item_mesh(VrEquippedItem item) {
+    std::vector<VrVertex> v;
+    switch (item) {
+        case VrEquippedItem::kBow:
+            push_box(v, 0.0f, 0.0f, -0.07f, 0.03f, 0.48f, 0.035f, 0.52f, 0.32f, 0.14f);
+            push_box(v, 0.0f, 0.26f, -0.03f, 0.026f, 0.10f, 0.06f, 0.86f, 0.70f, 0.20f);
+            push_box(v, 0.0f, -0.26f, -0.03f, 0.026f, 0.10f, 0.06f, 0.86f, 0.70f, 0.20f);
+            push_box(v, 0.0f, 0.0f, 0.01f, 0.006f, 0.54f, 0.006f, 0.92f, 0.92f, 0.88f);
+            break;
+        case VrEquippedItem::kBomb:
+            push_box(v, 0.0f, 0.05f, -0.08f, 0.13f, 0.13f, 0.13f, 0.12f, 0.20f, 0.46f);
+            push_box(v, 0.0f, 0.13f, -0.08f, 0.045f, 0.035f, 0.045f, 0.78f, 0.64f, 0.22f);
+            push_box(v, 0.0f, 0.17f, -0.08f, 0.022f, 0.05f, 0.022f, 1.0f, 0.65f, 0.15f);
+            break;
+        case VrEquippedItem::kHookshot:
+            push_box(v, 0.0f, 0.01f, -0.14f, 0.055f, 0.055f, 0.22f, 0.45f, 0.48f, 0.54f);
+            push_box(v, 0.0f, 0.01f, -0.28f, 0.09f, 0.02f, 0.08f, 0.86f, 0.72f, 0.22f);
+            break;
+        case VrEquippedItem::kBoomerang:
+            push_box(v, -0.06f, 0.01f, -0.10f, 0.16f, 0.016f, 0.035f, 0.18f, 0.34f, 0.76f);
+            push_box(v, 0.01f, 0.01f, -0.17f, 0.035f, 0.016f, 0.16f, 0.90f, 0.74f, 0.20f);
+            break;
+        case VrEquippedItem::kHammer:
+            push_box(v, 0.0f, 0.0f, -0.16f, 0.032f, 0.032f, 0.32f, 0.50f, 0.30f, 0.14f);
+            push_box(v, 0.0f, 0.0f, -0.32f, 0.16f, 0.09f, 0.09f, 0.72f, 0.16f, 0.18f);
+            break;
+        case VrEquippedItem::kRod:
+            push_box(v, 0.0f, 0.0f, -0.18f, 0.028f, 0.028f, 0.38f, 0.84f, 0.68f, 0.20f);
+            push_box(v, 0.0f, 0.0f, -0.39f, 0.065f, 0.065f, 0.065f, 0.96f, 0.24f, 0.16f);
+            break;
+        case VrEquippedItem::kLantern:
+            push_box(v, 0.0f, -0.06f, -0.10f, 0.09f, 0.14f, 0.09f, 0.98f, 0.76f, 0.22f);
+            push_box(v, 0.0f, 0.02f, -0.10f, 0.11f, 0.025f, 0.11f, 0.35f, 0.24f, 0.16f);
+            break;
+        case VrEquippedItem::kPotion:
+            push_box(v, 0.0f, 0.02f, -0.06f, 0.07f, 0.11f, 0.07f, 0.86f, 0.16f, 0.24f);
+            push_box(v, 0.0f, 0.09f, -0.06f, 0.032f, 0.035f, 0.032f, 0.72f, 0.56f, 0.36f);
+            break;
+        default:
+            break;
+    }
+    return v;
+}
 
 std::vector<VrVertex> build_laser_mesh() {
     std::vector<VrVertex> v;

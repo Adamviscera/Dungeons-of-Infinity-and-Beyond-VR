@@ -1,5 +1,4 @@
 #include "view/look.h"
-#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -409,7 +408,7 @@ void Look::put_flat(Atlas::Place place, Density density) const {
     put(graphics_, "Flat", {atlas.x, atlas.y, static_cast<float>(area.x), static_cast<float>(area.y)});
     put(graphics_, "FlatSize", {static_cast<float>(area.width) - 0.5f, static_cast<float>(area.height) - 0.5f});
     put(graphics_, "Canvas", {1.0f / static_cast<float>(atlas.canvas_width()), 1.0f / static_cast<float>(atlas.canvas_height()), density.across, density.down});
-    put(graphics_, "Fine", atlas.fine > 1 ? 1.0f : (VrState::get().active ? 0.58f : 0.0f));
+    put(graphics_, "Fine", atlas.fine > 1 ? 1.0f : 0.0f);
 }
 
 void Look::put_scenery() const {

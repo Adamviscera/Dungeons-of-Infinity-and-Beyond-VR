@@ -1,5 +1,4 @@
 #include "view/structure.h"
-#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,8 +35,7 @@ Size Structure::size_for(const Atlas& atlas) {
 // Where a wide window or an eye behind the player makes the canvas larger than the graphics chip allows, step down the texel density instead of dropping it.
 int Structure::fine_for(const Atlas& atlas) const {
     const Size size = size_for(atlas);
-    const int limit = VrState::get().active ? std::min(graphics_.largest_texture(), 4096) : graphics_.largest_texture();
-    return std::clamp(limit / std::max(size.width, size.height), 1, best_fine(quality_));
+    return std::clamp(graphics_.largest_texture() / std::max(size.width, size.height), 1, best_fine(quality_));
 }
 
 int Structure::add(int width, int height) const {

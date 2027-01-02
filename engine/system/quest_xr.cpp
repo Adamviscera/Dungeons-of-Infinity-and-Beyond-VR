@@ -18,6 +18,7 @@ QuestXR& QuestXR::instance() {
 QuestXR::~QuestXR() = default;
 bool QuestXR::start(std::string&) { return false; }
 void QuestXR::stop() {}
+bool QuestXR::is_running() const { return false; }
 void QuestXR::begin_frame() {}
 void QuestXR::end_frame(uint32_t, int, int) {}
 void QuestXR::poll_input() {}
@@ -110,6 +111,8 @@ struct QuestXR::Impl {
     XrSystemId system_id = XR_NULL_SYSTEM_ID;
     XrSession session = XR_NULL_HANDLE;
     XrSpace local_space = XR_NULL_HANDLE;
+    XrSpace view_space = XR_NULL_HANDLE;
+    XrSessionState session_state = XR_SESSION_STATE_UNKNOWN;
     bool session_running = false;
     bool focused = false;
     bool ext_perf = false;
@@ -193,11 +196,8 @@ struct QuestXR::Impl {
     uint32_t frame_counter = 0;
 
     bool has_world_frame = false;
-    bool has_backdrop_frame = false;
     bool has_hud_frame = false;
     bool has_game_frame = false;
-    std::chrono::steady_clock::time_point last_end_time{};
-    std::chrono::steady_clock::time_point last_slow_log_time{};
     bool in_loading_pump = false;
     std::chrono::steady_clock::time_point last_pump_time{};
     XrView last_world_views[2] = {};
@@ -217,6 +217,8 @@ struct QuestXR::Impl {
     GLsizei laser_count = 0;
     GLuint hand_vbo[2] = {0, 0};
     GLsizei hand_count[2] = {0, 0};
+    GLuint item_vbo[9] = {};
+    GLsizei item_count[9] = {};
 
     bool create_swapchain(XrSwapchainData& sc, int width, int height, bool with_depth) {
         XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO, nullptr, 0,
@@ -381,11 +383,13 @@ struct QuestXR::Impl {
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
         if (backdrop_only) {
-            glDisable(GL_DEPTH_TEST);
+            glEnable(GL_DEPTH_TEST);
+            glDepthFunc(GL_LESS);
+            glDepthMask(GL_TRUE);
             glDisable(GL_CULL_FACE);
             // Solid pitch-black theater backdrop for the floating flatscreen start menu.
             glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         } else if (draw_hands) {
             glEnable(GL_DEPTH_TEST);
             glDepthFunc(GL_LESS);
@@ -411,8 +415,14 @@ struct QuestXR::Impl {
                 const Mat4 model = mat4_from_quat_pos(hp.orientation.x, hp.orientation.y, hp.orientation.z, hp.orientation.w,
                                                       hp.position.x, hp.position.y, hp.position.z);
                 draw_mesh(hand_vbo[hand], hand_count[hand], vp, model, flicker);
-                if (hand == 1 && (vr.comfort.quick_menu_open || (!backdrop_only && !vr.in_title_menu && (vr.in_game_menu || vr.in_dialogue))) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
-                    draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
+                if (hand == 1) {
+                    const int idx = static_cast<int>(vr.equipped_item);
+                    if (idx > 0 && idx < 9 && item_vbo[idx]) {
+                        draw_mesh(item_vbo[idx], item_count[idx], vp, model, flicker);
+                    }
+                    if ((vr.comfort.quick_menu_open || (!backdrop_only && !vr.in_title_menu && (vr.in_game_menu || vr.in_dialogue))) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
+                        draw_mesh(laser_vbo, laser_count, vp, model, 1.0f);
+                    }
                 }
             }
             glDisableVertexAttribArray(0);
@@ -596,7 +606,7 @@ struct QuestXR::Impl {
     }
     static void cb_haptics(void* user, float left, float right, float seconds) {
         auto* self = static_cast<Impl*>(user);
-        if (!self->session_running || !self->focused || self->act_haptic == XR_NULL_HANDLE) return;
+        if (!self->session_running || self->act_haptic == XR_NULL_HANDLE) return;
         const int hlevel = VrState::get().comfort.haptics_level;
         const float hscale = (hlevel <= 0) ? 0.0f : (hlevel == 1 ? 0.6f : 1.0f);
         const XrDuration dur = static_cast<XrDuration>(std::clamp(seconds, 0.02f, 2.0f) * 1e9f);
@@ -748,6 +758,8 @@ bool QuestXR::start(std::string& error) {
     XrReferenceSpaceCreateInfo rsci{XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, XR_REFERENCE_SPACE_TYPE_LOCAL,
                                     {{0, 0, 0, 1}, {0, 0, 0}}};
     xrCreateReferenceSpace(d->session, &rsci, &d->local_space);
+    rsci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+    xrCreateReferenceSpace(d->session, &rsci, &d->view_space);
 
     uint32_t view_count = 0;
     xrEnumerateViewConfigurationViews(d->xr_instance, d->system_id, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
@@ -758,9 +770,9 @@ bool QuestXR::start(std::string& error) {
                                       static_cast<uint32_t>(view_configs.size()), &view_count, view_configs.data());
 
     for (int eye = 0; eye < 2; ++eye) {
-        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1536);
-        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1536);
-        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1536, h > 0 ? h : 1536, true)) {
+        const int w = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectWidth), 1664);
+        const int h = std::min(static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight), 1664);
+        if (!d->create_swapchain(d->eye_swapchains[eye], w > 0 ? w : 1664, h > 0 ? h : 1664, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
             stop();
@@ -839,6 +851,11 @@ bool QuestXR::start(std::string& error) {
         d->hand_vbo[hand] = upload_mesh(hm);
         d->hand_count[hand] = static_cast<GLsizei>(hm.size());
     }
+    for (int i = 1; i < 9; ++i) {
+        const auto im = build_item_mesh(static_cast<VrEquippedItem>(i));
+        d->item_vbo[i] = upload_mesh(im);
+        d->item_count[i] = static_cast<GLsizei>(im.size());
+    }
 
     impl_ = d;
 
@@ -857,7 +874,6 @@ void QuestXR::stop() {
     if (!impl_) return;
     VrState& vr = VrState::get();
     vr.active = false;
-    vr.focused = true;
     vr.frame_open = false;
     vr.should_render = false;
     vr.callbacks = {};
@@ -868,6 +884,9 @@ void QuestXR::stop() {
     for (int hand = 0; hand < 2; ++hand) {
         if (impl_->hand_vbo[hand]) glDeleteBuffers(1, &impl_->hand_vbo[hand]);
         if (impl_->hand_spaces[hand] != XR_NULL_HANDLE) xrDestroySpace(impl_->hand_spaces[hand]);
+    }
+    for (int i = 1; i < 9; ++i) {
+        if (impl_->item_vbo[i]) glDeleteBuffers(1, &impl_->item_vbo[i]);
     }
     if (impl_->lit_prog) glDeleteProgram(impl_->lit_prog);
     if (impl_->vignette_prog) glDeleteProgram(impl_->vignette_prog);
@@ -881,11 +900,14 @@ void QuestXR::stop() {
     impl_->destroy_swapchain(impl_->menu_swapchain);
     if (impl_->action_set != XR_NULL_HANDLE) xrDestroyActionSet(impl_->action_set);
     if (impl_->local_space != XR_NULL_HANDLE) xrDestroySpace(impl_->local_space);
+    if (impl_->view_space != XR_NULL_HANDLE) xrDestroySpace(impl_->view_space);
     if (impl_->session != XR_NULL_HANDLE) xrDestroySession(impl_->session);
     if (impl_->xr_instance != XR_NULL_HANDLE) xrDestroyInstance(impl_->xr_instance);
     delete impl_;
     impl_ = nullptr;
 }
+
+bool QuestXR::is_running() const { return impl_ && impl_->session_running; }
 
 void QuestXR::begin_frame() {
     if (!impl_) return;
@@ -896,6 +918,7 @@ void QuestXR::begin_frame() {
     while (xrPollEvent(impl_->xr_instance, &ev) == XR_SUCCESS) {
         if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             const auto* sc = reinterpret_cast<const XrEventDataSessionStateChanged*>(&ev);
+            impl_->session_state = sc->state;
             if (sc->state == XR_SESSION_STATE_READY) {
                 XrSessionBeginInfo sbi{XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
                 if (XR_SUCCEEDED(xrBeginSession(impl_->session, &sbi))) {
@@ -909,22 +932,13 @@ void QuestXR::begin_frame() {
             } else if (sc->state == XR_SESSION_STATE_STOPPING) {
                 xrEndSession(impl_->session);
                 impl_->session_running = false;
-            } else if (sc->state == XR_SESSION_STATE_EXITING || sc->state == XR_SESSION_STATE_LOSS_PENDING) {
-                impl_->session_running = false;
-                impl_->focused = false;
-                VR_LOGI("OpenXR session ending (state=%d)", static_cast<int>(sc->state));
             }
-            impl_->focused = impl_->session_running && (sc->state == XR_SESSION_STATE_FOCUSED);
-        } else if (ev.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
-            impl_->session_running = false;
-            impl_->focused = false;
-            VR_LOGE("OpenXR instance loss pending");
+            impl_->focused = (sc->state == XR_SESSION_STATE_FOCUSED);
         }
         ev = {XR_TYPE_EVENT_DATA_BUFFER, nullptr, {}};
     }
 
     vr.active = impl_->session_running;
-    vr.focused = impl_->focused;
     vr.rendered_world = false;
     vr.rendered_hud = false;
     vr.in_title_menu = false;
@@ -943,7 +957,6 @@ void QuestXR::begin_frame() {
     vr.frame_open = true;
     vr.should_render = (impl_->frame_state.shouldRender == XR_TRUE);
     impl_->frame_counter++;
-    impl_->last_pump_time = std::chrono::steady_clock::now();
 
     if (vr.should_render) {
         XrViewLocateInfo vli{XR_TYPE_VIEW_LOCATE_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
@@ -969,10 +982,6 @@ void QuestXR::begin_frame() {
                 impl_->origin_y = mid_y;
                 impl_->origin_z = mid_z;
                 impl_->origin_init = true;
-            } else if (impl_->has_world_frame && vr.mode == VrCameraMode::kFirstPerson && impl_->move_intensity > 0.25f) {
-                // Gently recenter horizontal 6DoF drift while walking so eyes stay aligned with Link's doorway hitbox.
-                impl_->origin_x += (mid_x - impl_->origin_x) * 0.08f;
-                impl_->origin_z += (mid_z - impl_->origin_z) * 0.08f;
             }
             const float total_yaw = wrap_angle_deg((raw_yaw - vr.base_yaw_deg) + vr.snap_yaw_deg);
             const float frame_yaw_rad = (vr.snap_yaw_deg - vr.base_yaw_deg) * kDegToRad;
@@ -981,6 +990,9 @@ void QuestXR::begin_frame() {
             for (int eye = 0; eye < 2; ++eye) {
                 const XrView& xv = impl_->views[eye];
                 VrEyePose& out = vr.eyes[eye];
+                out.pos_x = xv.pose.position.x;
+                out.pos_y = xv.pose.position.y;
+                out.pos_z = xv.pose.position.z;
                 const float rx = xv.pose.position.x - impl_->origin_x;
                 const float ry = xv.pose.position.y - impl_->origin_y;
                 const float rz = xv.pose.position.z - impl_->origin_z;
@@ -997,15 +1009,6 @@ void QuestXR::begin_frame() {
         }
     }
 
-    // VRC focus handling: pause input and haptics cleanly while Quest Navigator / Universal Menu is open.
-    if (!impl_->focused) {
-        impl_->move_intensity = 0.0f;
-        vr.input = {};
-        vr.input.connected = true;
-        vr.menu_pointer = {};
-        return;
-    }
-
     // Contextual damage & low-health heartbeat haptics
     if (vr.player_hearts >= 0) {
         if (impl_->last_hearts > 0 && vr.player_hearts < impl_->last_hearts) {
@@ -1020,7 +1023,7 @@ void QuestXR::begin_frame() {
 }
 
 void QuestXR::poll_input() {
-    if (!impl_ || !impl_->session_running || !impl_->focused || impl_->action_set == XR_NULL_HANDLE) return;
+    if (!impl_ || !impl_->session_running || impl_->action_set == XR_NULL_HANDLE) return;
     VrState& vr = VrState::get();
 
     XrActiveActionSet aas{impl_->action_set, XR_NULL_PATH};
@@ -1380,13 +1383,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
 
     const bool submit_world = vr.should_render && (vr.rendered_world || (impl_->has_world_frame && fallback_texture == 0));
     if (vr.rendered_world) {
-        if (!impl_->has_world_frame) {
-            // Auto-recenter 6DoF horizontal origin on entering the 3D VR world from the start menu.
-            impl_->origin_x = 0.5f * (impl_->views[0].pose.position.x + impl_->views[1].pose.position.x);
-            impl_->origin_z = 0.5f * (impl_->views[0].pose.position.z + impl_->views[1].pose.position.z);
-        }
         impl_->has_world_frame = true;
-        impl_->has_backdrop_frame = false;
         impl_->has_game_frame = true;
         impl_->last_world_views[0] = impl_->views[0];
         impl_->last_world_views[1] = impl_->views[1];
@@ -1407,31 +1404,23 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         }
         layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
     } else if (vr.should_render) {
-        const bool reuse_backdrop = impl_->has_backdrop_frame && !vr.comfort.quick_menu_open;
         bool sanctum_ok = true;
         for (int eye = 0; eye < 2; ++eye) {
-            int ew = impl_->eye_swapchains[eye].width, eh = impl_->eye_swapchains[eye].height;
-            if (!reuse_backdrop) {
-                if (impl_->acquire_swapchain(impl_->eye_swapchains[eye], &ew, &eh)) {
-                    impl_->render_vr_overlay(eye, true);
-                    impl_->release_swapchain(impl_->eye_swapchains[eye]);
-                } else {
-                    sanctum_ok = false;
-                }
-            }
-            if (sanctum_ok) {
+            int ew = 0, eh = 0;
+            if (impl_->acquire_swapchain(impl_->eye_swapchains[eye], &ew, &eh)) {
+                impl_->render_vr_overlay(eye, true);
+                impl_->release_swapchain(impl_->eye_swapchains[eye]);
                 proj_views[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
                 proj_views[eye].pose = impl_->views[eye].pose;
                 proj_views[eye].fov = impl_->views[eye].fov;
                 proj_views[eye].subImage.swapchain = impl_->eye_swapchains[eye].handle;
                 proj_views[eye].subImage.imageRect = {{0, 0}, {ew, eh}};
                 proj_views[eye].subImage.imageArrayIndex = 0;
+            } else {
+                sanctum_ok = false;
             }
         }
-        if (sanctum_ok) {
-            impl_->has_backdrop_frame = !vr.comfort.quick_menu_open;
-            layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
-        }
+        if (sanctum_ok) layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
     }
 
     if (vr.rendered_hud) {
@@ -1599,20 +1588,6 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                        layer_count ? layers : nullptr};
     xrEndFrame(impl_->session, &fei);
     vr.frame_open = false;
-    const auto now_end = std::chrono::steady_clock::now();
-    impl_->last_pump_time = now_end;
-    if (impl_->last_end_time.time_since_epoch().count() != 0) {
-        const auto dt_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now_end - impl_->last_end_time).count();
-        if (dt_ms > 100 &&
-            (impl_->last_slow_log_time.time_since_epoch().count() == 0 ||
-             std::chrono::duration_cast<std::chrono::milliseconds>(now_end - impl_->last_slow_log_time).count() >= 1000)) {
-            VR_LOGI("Slow VR frame: %lld ms (world=%d title=%d focused=%d layers=%u)",
-                    static_cast<long long>(dt_ms), submit_world ? 1 : 0, vr.in_title_menu ? 1 : 0,
-                    impl_->focused ? 1 : 0, layer_count);
-            impl_->last_slow_log_time = now_end;
-        }
-    }
-    impl_->last_end_time = now_end;
 }
 
 void QuestXR::pump_loading_frame() {
@@ -1622,11 +1597,9 @@ void QuestXR::pump_loading_frame() {
         return;
     }
 
-    // Only interrupt with a loading keepalive frame during a genuine >120ms blocking stall,
-    // never during normal title-card, start-menu, or gameplay frame rendering.
     const auto now = std::chrono::steady_clock::now();
     if (impl_->last_pump_time.time_since_epoch().count() != 0 &&
-        std::chrono::duration_cast<std::chrono::milliseconds>(now - impl_->last_pump_time).count() < 120) {
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - impl_->last_pump_time).count() < 18) {
         return;
     }
     impl_->last_pump_time = now;

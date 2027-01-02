@@ -13,6 +13,18 @@ enum class VrCameraMode : int {
     kFirstPerson = 1,  // First-person from Link's eyes (hero sprite hidden)
 };
 
+enum class VrEquippedItem : int {
+    kDefault = 0,
+    kBow = 1,
+    kBomb = 2,
+    kHookshot = 3,
+    kBoomerang = 4,
+    kHammer = 5,
+    kRod = 6,
+    kLantern = 7,
+    kPotion = 8,
+};
+
 struct VrFov {
     float angle_left = -0.8f;   // radians (typically negative)
     float angle_right = 0.8f;   // radians (typically positive)
@@ -21,6 +33,10 @@ struct VrFov {
 };
 
 struct VrEyePose {
+    // Raw eye position in meters in OpenXR LOCAL space.
+    float pos_x = 0.0f;
+    float pos_y = 0.0f;
+    float pos_z = 0.0f;
     // Full 6DoF per-eye offset in meters relative to the recentered origin,
     // rotated into Hyrule world axes (+X east, +Y south, +Z up) and including true 3D IPD.
     float world_offset_x = 0.0f;
@@ -31,6 +47,7 @@ struct VrEyePose {
     float pitch_deg = 0.0f;  // positive = looking down (matches TiltedCamera::Follow::down)
     float roll_deg = 0.0f;   // head tilt roll in degrees
     VrFov fov;
+    uint32_t framebuffer = 0;
     int width = 0;
     int height = 0;
 };
@@ -67,7 +84,7 @@ struct VrComfortSettings {
     bool hand_directed_move = false;  // Move relative to left hand yaw instead of headset yaw
     int camera_distance = 1;        // 3rd-person distance preset: 0 = Close (58), 1 = Standard (74), 2 = Wide (92)
     int haptics_level = 2;          // Touch Plus haptics strength: 0 = Off, 1 = Medium (60%), 2 = Full (100%)
-    int refresh_rate_hz = 72;       // Target Quest display refresh rate: 72 or 90 Hz (72 Hz default for steady frame budget)
+    int refresh_rate_hz = 90;       // Target Quest display refresh rate: 72 or 90 Hz
     bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
     int quick_menu_cursor = 0;      // Selected row in VR Settings menu (0..8)
     bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu
@@ -93,25 +110,26 @@ struct VrCallbacks {
 };
 
 struct VrState {
-    bool active = false;            // OpenXR session is running
-    bool focused = true;            // OpenXR session has user input/audio focus (false in Quest Navigator)
+    bool active = false;            // OpenXR session is running and focused
     bool frame_open = false;        // Currently inside xrBeginFrame..xrEndFrame
     bool should_render = false;     // xrWaitFrame returned shouldRender == XR_TRUE
     bool rendered_world = false;    // Set true by HdView when stereo 3D eyes were rendered this frame
     bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
     bool in_title_menu = false;      // True when 3D Vista title screen is active
     bool in_game_menu = false;       // True when full-screen pause/inventory/map/chess menu is open
-    bool in_dialogue = false;        // True when an in-world dialog box (chest, NPC, sign) is open
+    bool in_dialogue = false;
     float player_world_x = 0.0f;
     float player_world_y = 0.0f;
-    bool has_player_world = false;
+    bool has_player_world = false;        // True when an in-world dialog box (chest, NPC, sign) is open
     bool loading_world = false;      // True while 3D VR gameplay room/shaders are initializing
 
     VrCameraMode mode = VrCameraMode::kFirstPerson;
+    VrEquippedItem equipped_item = VrEquippedItem::kDefault;
     int player_hearts = -1;         // Populated by HdView when available (-1 = unknown)
 
     float snap_yaw_deg = 0.0f;      // Accumulated right-stick snap/smooth turn yaw in degrees
     float base_yaw_deg = 0.0f;      // Recentered HMD yaw offset in degrees
+    float units_per_meter = 16.0f;  // Base game units per meter
 
     VrEyePose eyes[2];
     VrControllerInput input;

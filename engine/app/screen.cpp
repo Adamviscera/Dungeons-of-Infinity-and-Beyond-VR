@@ -121,9 +121,8 @@ bool Screen::resize() {
     gl_.BindTexture(gl::kTexture2D, texture_);
     // Every device can draw into one with alpha.
     gl_.TexImage2D(gl::kTexture2D, 0, static_cast<int>(gl::kRgba), width_, height_, 0, gl::kRgba, gl::kByte, nullptr);
-    const int filter = static_cast<int>(VrState::get().active ? gl::kLinear : gl::kNearest);
-    gl_.TexParameteri(gl::kTexture2D, gl::kMinFilter, filter);
-    gl_.TexParameteri(gl::kTexture2D, gl::kMagFilter, filter);
+    gl_.TexParameteri(gl::kTexture2D, gl::kMinFilter, gl::kNearest);
+    gl_.TexParameteri(gl::kTexture2D, gl::kMagFilter, gl::kNearest);
     gl_.TexParameteri(gl::kTexture2D, gl::kWrapS, gl::kClampToEdge);
     gl_.TexParameteri(gl::kTexture2D, gl::kWrapT, gl::kClampToEdge);
     gl_.BindFramebuffer(gl::kFramebuffer, framebuffer_);
@@ -229,12 +228,12 @@ void Screen::show() {
 
 bool Screen::show_again() {
     if (hdr_.is_on()) return hdr_.show_again();
+    if (!kept_ || width_ != window_->whole_width() || height_ != window_->whole_height()) return false;
     if (VrState::get().active) {
         QuestXR::instance().begin_frame();
         QuestXR::instance().end_frame(0, 0, 0);
         return true;
     }
-    if (!kept_ || width_ != window_->whole_width() || height_ != window_->whole_height()) return false;
     paint(texture_);
     window_->swap();
     return true;
