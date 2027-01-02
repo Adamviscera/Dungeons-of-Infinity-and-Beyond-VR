@@ -359,13 +359,15 @@ private:
     bool is_fine_ = true;               // with more pixels than the largest screens have,
     double aspect_ = 16.0 / 9;          // in a picture so much wider than high
     const Name wanted_, wanted_quality_, wanted_eye_, motion_, blur_, room_, camera_x_, camera_y_, passes_, end_x_, end_y_, speed_, frame_, shown_width_, shown_height_, shown_left_, shown_top_, around_, extended_view_, leaves_, curtain_, width_, height_, palette_,
-        third_, third_turn_, third_down_, third_away_, third_high_, third_view_, third_flight_, third_x_, third_y_, third_through_, third_door_, third_holds_, third_side_, third_talks_, third_off_, third_shoulder_, paused_, vr_world_name_, link_state_name_;
+        third_, third_turn_, third_down_, third_away_, third_high_, third_view_, third_flight_, third_x_, third_y_, third_through_, third_door_, third_holds_, third_side_, third_talks_, third_off_, third_shoulder_, vr_world_name_, link_state_name_;
     const int pond_;                    // the object of water that is not made of tiles, or -1
     const int menu_game_, inventory_, map_obj_, dialogue_box_, chess_board_, link_death_;
-    const Name fade_to_game_over_, game_over_, show_menu_, facing_name_, in_door_facing_name_, index_name_;
-    const int sword_sprite_, shield_sprite_;
+    const Name fade_to_game_over_, game_over_, show_menu_, facing_name_, in_door_facing_name_, index_name_, inventory_name_, item_data_name_, amount_name_, assists_name_, bags_name_, slot_equiped_name_, slots_name_, item_class_name_, item_index_name_;
+    const int sword_sprite_, shield_sprite_, hud_heart_sprite_, hud_rupee_sprite_, hud_key_sprite_;
     int cached_sword_index_ = -2;
     int cached_shield_index_ = -2;
+    int cached_item_key_ = -2;
+    int last_vr_preset_ = -1;
     bool on_ = false;
     bool is_expecting_ = false;         // Everything is open for a game that has not begun yet,
     Placing expected_;                  // which will be shown there,
@@ -448,7 +450,6 @@ private:
     bool shows_kinds_ = false;
     bool keeps_still_ = false;
     bool vr_rig_init_ = false;
-    std::vector<Stand> fp_stands_;
     std::vector<Stand> vr_stands_;
     double vr_rig_x_ = 0, vr_rig_y_ = 0, vr_rig_z_ = 0;
 };

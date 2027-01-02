@@ -600,7 +600,7 @@ void main() {
     own_form = step(0.5, CloseBy.w);
     level = max(level, own_form);
     // Far away the side of such a stone is as small as a pixel, and would only sparkle while somebody walks.
-    normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), own_form * 0.75 * smoothstep(140.0, 380.0, distance(EyeAt, world))));
+    normal = normalize(mix(normal, vec3(0.0, 0.0, 1.0), own_form * 0.70 * smoothstep(260.0, 640.0, distance(EyeAt, world))));
 #endif
     // Whoever looks into water sees what lies below it, somewhere else than on a dry floor. The steps of a wall stand in it and are none.
     vec4 shore = Wet.x > 0.0 && !plain ? texture2D(Water, OnWater.xy + world.xy * OnWater.zw) : vec4(0.0);

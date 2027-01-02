@@ -128,23 +128,26 @@ void Lens::draw(const Sources& from, const Rectangle& to) {
     const float base_corners = vr_lens.active ? mood.corners * 0.38f : mood.corners;
     const float look_corners = dark_alttp ? std::min(base_corners + (inside_room ? 0.14f : 0.08f), 0.62f) : base_corners;
     const float look_sat = vr_lens.active
-        ? (dark_alttp ? std::max(mood.saturation * 1.04f, 1.02f) : std::max(mood.saturation * 1.14f, 1.10f))
+        ? (dark_alttp ? std::max(mood.saturation * 1.06f, 1.04f)
+                      : (inside_room ? std::max(mood.saturation * 1.14f, 1.10f) : std::max(mood.saturation * 1.18f, 1.14f)))
         : mood.saturation;
-    const float look_night = dark_alttp ? std::min(mood.night + 0.10f, 1.0f) : mood.night;
+    // In VR headsets, avoid the phone-screen night-vision shadow boost (Look.w) that washes out darks.
+    const float look_night = vr_lens.active ? mood.night * (dark_alttp ? 0.25f : 0.32f) : mood.night;
     put(graphics_, "Look", {look_glow, look_corners, look_sat, look_night});
-    const float lift = vr_lens.active ? from.lighting.lift() * (inside_room ? 0.10f : 0.14f) : from.lighting.lift();
+    const float lift = vr_lens.active ? from.lighting.lift() * (inside_room ? 0.08f : 0.06f) : from.lighting.lift();
     put(graphics_, "Lift", lift);
     put(graphics_, "Frame", kFrame * static_cast<float>(from.camera.low()));
-    const float vr_dark_scale = vr_lens.active ? (dark_alttp ? 1.26f : (inside_room ? 1.14f : 1.06f)) : 1.0f;
-    const float vr_bright_scale = vr_lens.active ? (dark_alttp ? 0.94f : 1.02f) : 1.0f;
+    // Darker is a multiplier on dark tones in lens_shaders.h (< 1.0 deepens shadows cleanly).
+    const float vr_dark_scale = vr_lens.active ? (dark_alttp ? 0.68f : (inside_room ? 0.78f : 0.76f)) : 1.0f;
+    const float vr_bright_scale = vr_lens.active ? (dark_alttp ? 0.98f : (inside_room ? 1.04f : 1.06f)) : 1.0f;
     const Colour darker = mood.darker * (from.light * vr_dark_scale);
     const Colour brighter = (mood.brighter * vr_bright_scale + mood.darker * -vr_dark_scale) * from.light;
     put(graphics_, "Darker", darker);
     put(graphics_, "Brighter", brighter);
-    // Dial back atmospheric haze in VR so distant rooms and torches stay crisp rather than washed out.
+    // Dial back atmospheric haze in VR so distant rooms, trees, and torches stay crisp rather than washed out.
     const float fog = shaders_.has(ShaderSet::kFog) ? 0 : from.lighting.rain() ? 0.20f * mood.mist * static_cast<float>(from.camera.low()) : 0.10f * from.lighting.mist();
     const float raw_haze = mood.haze_strength + fog;
-    const float haze = vr_lens.active ? raw_haze * (dark_alttp ? 0.14f : 0.10f) : raw_haze;
+    const float haze = vr_lens.active ? raw_haze * (dark_alttp ? 0.14f : (inside_room ? 0.10f : 0.08f)) : raw_haze;
     Colour colour = raw_haze > 0 ? (mood.haze * mood.haze_strength + mood.ambient * fog) * (1 / raw_haze) : mood.haze;
     if (dark_alttp) {
         const Colour gloom = inside_room ? Colour{0.035f, 0.045f, 0.075f} : Colour{0.032f, 0.042f, 0.068f};

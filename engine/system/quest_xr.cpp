@@ -137,10 +137,7 @@ struct QuestXR::Impl {
     XrSystemId system_id = XR_NULL_SYSTEM_ID;
     XrSession session = XR_NULL_HANDLE;
     XrSpace local_space = XR_NULL_HANDLE;
-    XrSpace view_space = XR_NULL_HANDLE;
-    XrSessionState session_state = XR_SESSION_STATE_UNKNOWN;
     bool session_running = false;
-    bool focused = false;
     bool ext_perf = false;
     bool ext_refresh = false;
     bool ext_layer_settings = false;
@@ -195,6 +192,7 @@ struct QuestXR::Impl {
     bool menu_tex_allocated = false;
     int menu_hover_row = -1;
     int applied_refresh_hz = 90;
+    int applied_graphics_preset = -1;
     int boot_ready_frames = 0;
     std::vector<uint8_t> menu_rgba;
     float last_raw_yaw_deg = 0.0f;
@@ -224,7 +222,20 @@ struct QuestXR::Impl {
     int last_rupees = -1;
     int last_keys = -1;
     int hud_pulse_frames = 0;
+    uint32_t hud_pulse_mask = 0;
+    GLuint hud_vr_tex = 0;
+    bool hud_vr_tex_allocated = false;
+    std::vector<uint8_t> hud_vr_rgba;
+    int hud_cached_hearts = -99;
+    int hud_cached_max_hearts = -99;
+    int hud_cached_magic = -99;
+    int hud_cached_rupees = -99;
+    int hud_cached_keys = -99;
+    uint32_t hud_cached_mask = 0xFFFFFFFFu;
+    bool hud_cached_wrist = false;
+    bool hud_layer_is_compact = false;
     uint32_t frame_counter = 0;
+    bool input_polled_this_step = false;
 
     bool has_world_frame = false;
     bool has_hud_frame = false;
@@ -244,6 +255,9 @@ struct QuestXR::Impl {
     GLint loc_mvp = -1;
     GLint loc_model = -1;
     GLint loc_flicker = -1;
+    GLint loc_amb = -1;
+    GLint loc_key = -1;
+    GLint loc_warm = -1;
     GLuint laser_vbo = 0;
     GLsizei laser_count = 0;
     GLuint hand_vbo[2] = {0, 0};
@@ -256,6 +270,9 @@ struct QuestXR::Impl {
     GLuint voxel_shield_vbo = 0;
     GLsizei voxel_shield_count = 0;
     uint32_t voxel_shield_ver = 0;
+    GLuint voxel_item_vbo = 0;
+    GLsizei voxel_item_count = 0;
+    uint32_t voxel_item_ver = 0;
     GLuint item_vbo[9] = {};
     GLsizei item_count[9] = {};
 
@@ -372,15 +389,21 @@ struct QuestXR::Impl {
     }
 
     void apply_safe_quest_clocks() {
+        const VrState& vr = VrState::get();
+        applied_graphics_preset = vr.comfort.graphics_preset;
         if (ext_perf) {
             PFN_xrPerfSettingsSetPerformanceLevelEXT fn = nullptr;
             if (XR_SUCCEEDED(xrGetInstanceProcAddr(xr_instance, "xrPerfSettingsSetPerformanceLevelEXT",
                                                    reinterpret_cast<PFN_xrVoidFunction*>(&fn))) && fn) {
+                const XrPerfSettingsLevelEXT gpu_level =
+                    (vr.comfort.graphics_preset >= 2)
+                        ? XR_PERF_SETTINGS_LEVEL_BOOST_EXT
+                        : XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
                 fn(session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
-                fn(session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+                fn(session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, gpu_level);
             }
         }
-        apply_refresh_rate(static_cast<float>(VrState::get().comfort.refresh_rate_hz));
+        apply_refresh_rate(static_cast<float>(vr.comfort.refresh_rate_hz));
     }
 
     void apply_refresh_rate(float hz) {
@@ -407,9 +430,13 @@ struct QuestXR::Impl {
     void draw_mesh(GLuint vbo, GLsizei count, const Mat4& vp, const Mat4& model, float flicker) const {
         if (!vbo || count <= 0 || !lit_prog) return;
         const Mat4 mvp = mat4_mul(vp, model);
+        const VrHandLighting& hl = VrState::get().hand_lighting;
         glUniformMatrix4fv(loc_mvp, 1, GL_FALSE, mvp.m);
         glUniformMatrix4fv(loc_model, 1, GL_FALSE, model.m);
         glUniform1f(loc_flicker, flicker);
+        if (loc_amb >= 0) glUniform3f(loc_amb, hl.amb_r, hl.amb_g, hl.amb_b);
+        if (loc_key >= 0) glUniform3f(loc_key, hl.key_r, hl.key_g, hl.key_b);
+        if (loc_warm >= 0) glUniform3f(loc_warm, hl.warm_r, hl.warm_g, hl.warm_b);
         glBindBuffer(GL_ARRAY_BUFFER, vbo);
         const GLsizei stride = static_cast<GLsizei>(sizeof(VrVertex));
         glEnableVertexAttribArray(0);
@@ -495,6 +522,19 @@ struct QuestXR::Impl {
                 voxel_shield_count = static_cast<GLsizei>(vm.size());
                 voxel_shield_ver = vr.voxel_shield.version;
             }
+            if (vr.voxel_item.version != voxel_item_ver) {
+                if (voxel_item_vbo) {
+                    glDeleteBuffers(1, &voxel_item_vbo);
+                    voxel_item_vbo = 0;
+                    voxel_item_count = 0;
+                }
+                if (!vr.voxel_item.rgba.empty()) {
+                    const auto vm = build_voxel_item_mesh(vr.voxel_item);
+                    voxel_item_vbo = upload_mesh(vm);
+                    voxel_item_count = static_cast<GLsizei>(vm.size());
+                }
+                voxel_item_ver = vr.voxel_item.version;
+            }
 
             glUseProgram(lit_prog);
             for (int hand = 0; hand < 2; ++hand) {
@@ -511,9 +551,12 @@ struct QuestXR::Impl {
                 } else {
                     draw_mesh(hand_vbo[hand], hand_count[hand], vp, model, flicker);
                 }
+                if (hand == 0 && voxel_item_vbo && voxel_item_count > 0) {
+                    draw_mesh(voxel_item_vbo, voxel_item_count, vp, model, flicker);
+                }
                 if (hand == 1) {
                     const int idx = static_cast<int>(vr.equipped_item);
-                    if (idx > 0 && idx < 9 && item_vbo[idx]) {
+                    if (voxel_item_vbo == 0 && idx > 0 && idx < 9 && item_vbo[idx]) {
                         draw_mesh(item_vbo[idx], item_count[idx], vp, model, flicker);
                     }
                     if ((vr.comfort.quick_menu_open || (!backdrop_only && !vr.in_title_menu && (vr.in_game_menu || vr.in_dialogue))) && vr.menu_pointer.active && !vr.menu_pointer.direct_touch && laser_vbo) {
@@ -852,8 +895,6 @@ bool QuestXR::start(std::string& error) {
     XrReferenceSpaceCreateInfo rsci{XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, XR_REFERENCE_SPACE_TYPE_LOCAL,
                                     {{0, 0, 0, 1}, {0, 0, 0}}};
     xrCreateReferenceSpace(d->session, &rsci, &d->local_space);
-    rsci.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
-    xrCreateReferenceSpace(d->session, &rsci, &d->view_space);
 
     uint32_t view_count = 0;
     xrEnumerateViewConfigurationViews(d->xr_instance, d->system_id, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
@@ -868,8 +909,8 @@ bool QuestXR::start(std::string& error) {
         const int rec_h = static_cast<int>(view_configs[static_cast<size_t>(eye)].recommendedImageRectHeight);
         const int base_w = rec_w > 0 ? rec_w : 1680;
         const int base_h = rec_h > 0 ? rec_h : 1760;
-        const int w = std::min(((static_cast<int>(std::lround(base_w * 1.20)) + 15) / 16) * 16, 2048);
-        const int h = std::min(((static_cast<int>(std::lround(base_h * 1.20)) + 15) / 16) * 16, 2112);
+        const int w = std::min(((static_cast<int>(std::lround(base_w * 1.35)) + 15) / 16) * 16, 2240);
+        const int h = std::min(((static_cast<int>(std::lround(base_h * 1.35)) + 15) / 16) * 16, 2304);
         if (!d->create_swapchain(d->eye_swapchains[eye], w, h, true)) {
             error = "OpenXR: failed to create stereo eye swapchain";
             impl_ = d;
@@ -886,6 +927,13 @@ bool QuestXR::start(std::string& error) {
     d->create_swapchain(d->menu_swapchain, QuestVrMenu::kWidth, QuestVrMenu::kHeight, false);
     glGenTextures(1, &d->menu_tex);
     glBindTexture(GL_TEXTURE_2D, d->menu_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glGenTextures(1, &d->hud_vr_tex);
+    glBindTexture(GL_TEXTURE_2D, d->hud_vr_tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -909,6 +957,9 @@ bool QuestXR::start(std::string& error) {
         d->loc_mvp = glGetUniformLocation(d->lit_prog, "u_mvp");
         d->loc_model = glGetUniformLocation(d->lit_prog, "u_model");
         d->loc_flicker = glGetUniformLocation(d->lit_prog, "u_flicker");
+        d->loc_amb = glGetUniformLocation(d->lit_prog, "u_amb");
+        d->loc_key = glGetUniformLocation(d->lit_prog, "u_key");
+        d->loc_warm = glGetUniformLocation(d->lit_prog, "u_warm");
     }
 
     // Load themed dark-fantasy splash image from APK assets/vr_splash.png for smooth in-app loading quad.
@@ -987,6 +1038,7 @@ void QuestXR::stop() {
     }
     if (impl_->voxel_sword_vbo) glDeleteBuffers(1, &impl_->voxel_sword_vbo);
     if (impl_->voxel_shield_vbo) glDeleteBuffers(1, &impl_->voxel_shield_vbo);
+    if (impl_->voxel_item_vbo) glDeleteBuffers(1, &impl_->voxel_item_vbo);
     for (int i = 1; i < 9; ++i) {
         if (impl_->item_vbo[i]) glDeleteBuffers(1, &impl_->item_vbo[i]);
     }
@@ -994,6 +1046,7 @@ void QuestXR::stop() {
     if (impl_->vignette_prog) glDeleteProgram(impl_->vignette_prog);
     if (impl_->blit_vbo) glDeleteBuffers(1, &impl_->blit_vbo);
     if (impl_->menu_tex) glDeleteTextures(1, &impl_->menu_tex);
+    if (impl_->hud_vr_tex) glDeleteTextures(1, &impl_->hud_vr_tex);
     if (impl_->splash_tex) glDeleteTextures(1, &impl_->splash_tex);
     if (impl_->blit_prog) glDeleteProgram(impl_->blit_prog);
     impl_->destroy_swapchain(impl_->eye_swapchains[0]);
@@ -1002,7 +1055,6 @@ void QuestXR::stop() {
     impl_->destroy_swapchain(impl_->menu_swapchain);
     if (impl_->action_set != XR_NULL_HANDLE) xrDestroyActionSet(impl_->action_set);
     if (impl_->local_space != XR_NULL_HANDLE) xrDestroySpace(impl_->local_space);
-    if (impl_->view_space != XR_NULL_HANDLE) xrDestroySpace(impl_->view_space);
     if (impl_->session != XR_NULL_HANDLE) xrDestroySession(impl_->session);
     if (impl_->xr_instance != XR_NULL_HANDLE) xrDestroyInstance(impl_->xr_instance);
     delete impl_;
@@ -1020,7 +1072,6 @@ void QuestXR::begin_frame() {
     while (xrPollEvent(impl_->xr_instance, &ev) == XR_SUCCESS) {
         if (ev.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             const auto* sc = reinterpret_cast<const XrEventDataSessionStateChanged*>(&ev);
-            impl_->session_state = sc->state;
             if (sc->state == XR_SESSION_STATE_READY) {
                 XrSessionBeginInfo sbi{XR_TYPE_SESSION_BEGIN_INFO, nullptr, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
                 if (XR_SUCCEEDED(xrBeginSession(impl_->session, &sbi))) {
@@ -1035,7 +1086,6 @@ void QuestXR::begin_frame() {
                 xrEndSession(impl_->session);
                 impl_->session_running = false;
             }
-            impl_->focused = (sc->state == XR_SESSION_STATE_FOCUSED);
         }
         ev = {XR_TYPE_EVENT_DATA_BUFFER, nullptr, {}};
     }
@@ -1111,37 +1161,71 @@ void QuestXR::begin_frame() {
         }
     }
 
-    // Contextual damage/pickup haptics & Hybrid FP HUD stat-change pulse
-    if (impl_->hud_pulse_frames > 0) --impl_->hud_pulse_frames;
-    if (vr.player_hearts >= 0) {
-        if (impl_->last_hearts >= 0 && vr.player_hearts != impl_->last_hearts) {
-            impl_->hud_pulse_frames = 210;  // ~2.3s peripheral HUD pulse on heart change
-            if (impl_->last_hearts > 0 && vr.player_hearts < impl_->last_hearts) {
+    // Contextual damage/pickup haptics & selective-category FP HUD pulse
+    if (impl_->hud_pulse_frames > 0) {
+        if (--impl_->hud_pulse_frames == 0) impl_->hud_pulse_mask = 0;
+    }
+    if (vr.player_hearts_q >= 0) {
+        if (impl_->last_hearts >= 0 && vr.player_hearts_q != impl_->last_hearts) {
+            impl_->hud_pulse_frames = 210;  // ~2.3s selective Hearts pulse
+            impl_->hud_pulse_mask |= QuestVrHud::kHearts;
+            if (impl_->last_hearts > 0 && vr.player_hearts_q < impl_->last_hearts) {
                 apply_haptics(0.75f, 0.75f, 0.14f);  // Dual-hand damage thump
             }
-        } else if (vr.player_hearts > 0 && vr.player_hearts <= 2 && (impl_->frame_counter % 75u) == 0u) {
+        } else if (vr.player_hearts_q > 0 && vr.player_hearts_q <= 8 && (impl_->frame_counter % 75u) == 0u) {
             apply_haptics(0.28f, 0.0f, 0.06f);   // Subtle low-health left-hand heartbeat
         }
-        impl_->last_hearts = vr.player_hearts;
+        impl_->last_hearts = vr.player_hearts_q;
     }
     if (vr.player_magic >= 0) {
-        if (impl_->last_magic >= 0 && vr.player_magic != impl_->last_magic) impl_->hud_pulse_frames = std::max(impl_->hud_pulse_frames, 180);
+        if (impl_->last_magic >= 0 && vr.player_magic != impl_->last_magic) {
+            impl_->hud_pulse_frames = std::max(impl_->hud_pulse_frames, 180);
+            impl_->hud_pulse_mask |= QuestVrHud::kMagic;
+        }
         impl_->last_magic = vr.player_magic;
     }
     if (vr.player_rupees >= 0) {
-        if (impl_->last_rupees >= 0 && vr.player_rupees != impl_->last_rupees) impl_->hud_pulse_frames = std::max(impl_->hud_pulse_frames, 180);
+        if (impl_->last_rupees >= 0 && vr.player_rupees != impl_->last_rupees) {
+            impl_->hud_pulse_frames = std::max(impl_->hud_pulse_frames, 180);
+            impl_->hud_pulse_mask |= QuestVrHud::kRupees;
+        }
         impl_->last_rupees = vr.player_rupees;
     }
     if (vr.player_keys >= 0) {
-        if (impl_->last_keys >= 0 && vr.player_keys != impl_->last_keys) impl_->hud_pulse_frames = std::max(impl_->hud_pulse_frames, 210);
+        if (impl_->last_keys >= 0 && vr.player_keys != impl_->last_keys) {
+            impl_->hud_pulse_frames = std::max(impl_->hud_pulse_frames, 210);
+            impl_->hud_pulse_mask |= QuestVrHud::kKeys;
+        }
         impl_->last_keys = vr.player_keys;
     }
 
-    poll_input();
+    if (!impl_->input_polled_this_step) {
+        poll_input();
+    } else if (impl_->frame_state.predictedDisplayTime > 0) {
+        // Refresh 6DoF hand poses at the newly predicted display time without double-stepping input/gestures.
+        for (int hand = 0; hand < 2; ++hand) {
+            impl_->hand_valid[hand] = false;
+            if (impl_->hand_spaces[hand] == XR_NULL_HANDLE || impl_->act_hand_pose == XR_NULL_HANDLE) continue;
+            XrActionStateGetInfo pgi{XR_TYPE_ACTION_STATE_GET_INFO, nullptr, impl_->act_hand_pose, impl_->hand_paths[hand]};
+            XrActionStatePose pst{XR_TYPE_ACTION_STATE_POSE, nullptr, XR_FALSE};
+            if (XR_FAILED(xrGetActionStatePose(impl_->session, &pgi, &pst)) || !pst.isActive) continue;
+            XrSpaceLocation loc{XR_TYPE_SPACE_LOCATION, nullptr, 0, {{0, 0, 0, 1}, {0, 0, 0}}};
+            if (XR_SUCCEEDED(xrLocateSpace(impl_->hand_spaces[hand], impl_->local_space,
+                                           impl_->frame_state.predictedDisplayTime, &loc))) {
+                const XrSpaceLocationFlags need = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+                if ((loc.locationFlags & need) == need) {
+                    impl_->hand_poses[hand] = loc.pose;
+                    impl_->hand_valid[hand] = true;
+                }
+            }
+        }
+    }
+    impl_->input_polled_this_step = false;
 }
 
 void QuestXR::poll_input() {
     if (!impl_ || !impl_->session_running || impl_->action_set == XR_NULL_HANDLE) return;
+    impl_->input_polled_this_step = true;
     VrState& vr = VrState::get();
 
     XrActiveActionSet aas{impl_->action_set, XR_NULL_PATH};
@@ -1280,6 +1364,9 @@ void QuestXR::poll_input() {
             }
             if (vr.comfort.refresh_rate_hz != impl_->applied_refresh_hz) {
                 impl_->apply_refresh_rate(static_cast<float>(vr.comfort.refresh_rate_hz));
+            }
+            if (vr.comfort.graphics_preset != impl_->applied_graphics_preset) {
+                impl_->apply_safe_quest_clocks();
             }
             impl_->menu_dirty = true;
             apply_haptics(0.0f, 0.28f, 0.035f);
@@ -1529,7 +1616,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     }
 
     const bool floor_transition = !submit_world && impl_->has_game_frame && !vr.in_title_menu && !vr.in_game_menu && !vr.in_dialogue;
-    if (floor_transition) impl_->has_hud_frame = false;
+    if (floor_transition) { impl_->has_hud_frame = false; impl_->hud_layer_is_compact = false; }
 
     if (submit_world && !vr.in_title_menu) {
         for (int eye = 0; eye < 2; ++eye) {
@@ -1570,15 +1657,16 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     const bool dialogue_only = submit_world && vr.in_dialogue && !vr.in_game_menu && !vr.in_title_menu;
     const bool gameplay_hud_only = submit_world && !vr.in_title_menu && !vr.in_game_menu && !dialogue_only;
     const bool fp_gameplay_hud = gameplay_hud_only && vr.mode == VrCameraMode::kFirstPerson;
-    const bool fp_hud_low_hp = (vr.player_hearts > 0 && vr.player_hearts <= 2);
+    const bool fp_hud_low_hp = (vr.player_hearts_q > 0 && vr.player_hearts_q <= 8);
     const bool fp_hud_pulse = impl_->hud_pulse_frames > 0 || fp_hud_low_hp;
     const bool fp_hud_wrist = fp_gameplay_hud && impl_->hand_valid[0] &&
                               ((vr.comfort.fp_hud_mode == VrHudMode::kWrist) ||
                                (vr.comfort.fp_hud_mode == VrHudMode::kHybrid && !fp_hud_pulse));
-    const bool fp_hud_peripheral = fp_gameplay_hud &&
-                                   ((vr.comfort.fp_hud_mode == VrHudMode::kPeripheral) ||
-                                    (vr.comfort.fp_hud_mode == VrHudMode::kHybrid && (fp_hud_pulse || !impl_->hand_valid[0])));
-    const bool show_gameplay_hud = !fp_gameplay_hud || fp_hud_wrist || fp_hud_peripheral;
+    const bool fp_hud_peripheral = (gameplay_hud_only && !fp_gameplay_hud) ||
+                                   (fp_gameplay_hud &&
+                                    ((vr.comfort.fp_hud_mode == VrHudMode::kPeripheral) ||
+                                     (vr.comfort.fp_hud_mode == VrHudMode::kHybrid && (fp_hud_pulse || !impl_->hand_valid[0]))));
+    const bool show_gameplay_hud = fp_hud_wrist || fp_hud_peripheral;
     const bool allow_fallback_blit = !floor_transition &&
                                      (!submit_world || vr.in_game_menu || vr.in_title_menu || dialogue_only ||
                                       (gameplay_hud_only && show_gameplay_hud));
@@ -1591,8 +1679,51 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     if (vr.should_render && !vr.rendered_hud && allow_fallback_blit && impl_->blit_prog) {
         const bool draw_splash = splash_holding || masking_vr_load ||
                                  (!impl_->has_game_frame && (fallback_texture == 0 || fallback_width <= 0 || fallback_height <= 0) && impl_->splash_tex != 0);
-        const GLuint src_tex = draw_splash ? impl_->splash_tex : fallback_texture;
-        if (src_tex != 0) {
+        const bool draw_compact_vr_hud = !draw_splash && gameplay_hud_only && show_gameplay_hud && impl_->hud_vr_tex != 0;
+        bool need_hud_blit = true;
+        if (draw_compact_vr_hud) {
+            uint32_t cat_mask = QuestVrHud::kAll;
+            if (!fp_hud_wrist) {
+                if (!fp_gameplay_hud || (vr.comfort.fp_hud_mode == VrHudMode::kPeripheral && impl_->hud_pulse_mask == 0)) {
+                    cat_mask = QuestVrHud::kAll;
+                } else {
+                    cat_mask = impl_->hud_pulse_mask;
+                    if (fp_hud_low_hp) cat_mask |= QuestVrHud::kHearts;
+                    if (cat_mask == 0) cat_mask = QuestVrHud::kAll;
+                }
+            }
+            const bool hud_dirty = !impl_->hud_vr_tex_allocated ||
+                impl_->hud_cached_hearts != vr.player_hearts_q ||
+                impl_->hud_cached_max_hearts != vr.player_hearts_max ||
+                impl_->hud_cached_magic != vr.player_magic ||
+                impl_->hud_cached_rupees != vr.player_rupees ||
+                impl_->hud_cached_keys != vr.player_keys ||
+                impl_->hud_cached_mask != cat_mask ||
+                impl_->hud_cached_wrist != fp_hud_wrist;
+            if (hud_dirty) {
+                QuestVrHud::render_rgba(vr, cat_mask, fp_hud_wrist, impl_->hud_vr_rgba);
+                glBindTexture(GL_TEXTURE_2D, impl_->hud_vr_tex);
+                if (!impl_->hud_vr_tex_allocated) {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, QuestVrHud::kWidth, QuestVrHud::kHeight, 0,
+                                 GL_RGBA, GL_UNSIGNED_BYTE, impl_->hud_vr_rgba.data());
+                    impl_->hud_vr_tex_allocated = true;
+                } else {
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, QuestVrHud::kWidth, QuestVrHud::kHeight,
+                                    GL_RGBA, GL_UNSIGNED_BYTE, impl_->hud_vr_rgba.data());
+                }
+                glBindTexture(GL_TEXTURE_2D, 0);
+                impl_->hud_cached_hearts = vr.player_hearts_q;
+                impl_->hud_cached_max_hearts = vr.player_hearts_max;
+                impl_->hud_cached_magic = vr.player_magic;
+                impl_->hud_cached_rupees = vr.player_rupees;
+                impl_->hud_cached_keys = vr.player_keys;
+                impl_->hud_cached_mask = cat_mask;
+                impl_->hud_cached_wrist = fp_hud_wrist;
+            }
+            need_hud_blit = hud_dirty || !impl_->hud_layer_is_compact || !impl_->has_hud_frame;
+        }
+        const GLuint src_tex = draw_splash ? impl_->splash_tex : (draw_compact_vr_hud ? impl_->hud_vr_tex : fallback_texture);
+        if (src_tex != 0 && need_hud_blit) {
             int hw = 0, hh = 0;
             const uint32_t fbo = impl_->acquire_swapchain(impl_->hud_swapchain, &hw, &hh);
             if (fbo) {
@@ -1612,6 +1743,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 glDisableVertexAttribArray(0);
+                glBindTexture(GL_TEXTURE_2D, 0);
                 glUseProgram(0);
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
                 if (draw_splash) {
@@ -1638,6 +1770,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 impl_->release_swapchain(impl_->hud_swapchain);
                 vr.rendered_hud = true;
                 impl_->has_hud_frame = true;
+                impl_->hud_layer_is_compact = draw_compact_vr_hud;
                 if (!draw_splash) {
                     impl_->has_game_frame = true;
                 }
@@ -1660,27 +1793,27 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
 
     const bool hud_only = gameplay_hud_only;
     const bool game_menu = submit_world && vr.in_game_menu && !vr.in_title_menu;
-    const float dist = fp_hud_peripheral ? 1.42f : (hud_only ? 1.60f : (dialogue_only ? 1.45f : (game_menu ? 1.80f : 1.65f)));
+    const float dist = fp_hud_peripheral ? 1.35f : (hud_only ? 1.60f : (dialogue_only ? 1.45f : (game_menu ? 1.80f : 1.65f)));
     const float sy = std::sin(impl_->screen_yaw_rad), cy = std::cos(impl_->screen_yaw_rad);
     const float half_yaw = impl_->screen_yaw_rad * 0.5f;
     XrPosef quad_pose{
         {0.0f, std::sin(half_yaw), 0.0f, std::cos(half_yaw)},
-        {-dist * sy, fp_hud_peripheral ? -0.18f : (hud_only ? -0.05f : (dialogue_only ? -0.04f : 0.02f)), -dist * cy},
+        {-dist * sy, fp_hud_peripheral ? -0.26f : (hud_only ? -0.05f : (dialogue_only ? -0.04f : 0.02f)), -dist * cy},
     };
     XrExtent2Df quad_size = fp_hud_peripheral
-        ? XrExtent2Df{1.28f, 0.72f}
+        ? XrExtent2Df{0.42f, 0.148f}
         : (hud_only ? XrExtent2Df{1.50f, 0.84f}
                     : (dialogue_only ? XrExtent2Df{1.65f, 0.93f}
                                      : (game_menu ? XrExtent2Df{2.05f, 1.15f} : XrExtent2Df{2.25f, 1.27f})));
     if (fp_hud_wrist) {
-        // Diegetic left-wrist HUD: floats cleanly above left forearm and tilts toward the eyes.
+        // Compact diegetic left-wrist HUD: wristwatch-sized badge floating right above the left forearm.
         constexpr float kWristTiltHalfRad = -32.5f * kDegToRad;
         const XrQuaternionf wrist_tilt{std::sin(kWristTiltHalfRad), 0.0f, 0.0f, std::cos(kWristTiltHalfRad)};
         const XrPosef& lp = impl_->hand_poses[0];
-        const XrVector3f off = quat_rotate(lp.orientation, 0.0f, 0.085f, 0.03f);
+        const XrVector3f off = quat_rotate(lp.orientation, 0.0f, 0.068f, 0.035f);
         quad_pose.orientation = quat_mul(lp.orientation, wrist_tilt);
         quad_pose.position = {lp.position.x + off.x, lp.position.y + off.y, lp.position.z + off.z};
-        quad_size = {0.30f, 0.17f};
+        quad_size = {0.165f, 0.058f};
     }
     XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, hud_next,
                                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
@@ -1738,6 +1871,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                 glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                 glDisableVertexAttribArray(0);
+                glBindTexture(GL_TEXTURE_2D, 0);
                 glUseProgram(0);
                 glBindBuffer(GL_ARRAY_BUFFER, 0);
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1777,7 +1911,7 @@ void QuestXR::pump_loading_frame() {
     VrState& vr = VrState::get();
 
     // Save caller OpenGL state so shader compilation / room building is completely undisturbed.
-    GLint prev_fbo = 0, prev_prog = 0, prev_vbo = 0, prev_active_tex = GL_TEXTURE0, prev_tex = 0;
+    GLint prev_fbo = 0, prev_prog = 0, prev_vbo = 0, prev_active_tex = GL_TEXTURE0, prev_tex = 0, prev_tex0 = 0;
     GLint prev_vp[4] = {0, 0, 0, 0};
     GLboolean prev_color_mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     GLboolean prev_depth_mask = GL_TRUE;
@@ -1787,6 +1921,9 @@ void QuestXR::pump_loading_frame() {
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_vbo);
     glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active_tex);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex0);
+    glActiveTexture(static_cast<GLenum>(prev_active_tex));
     glGetBooleanv(GL_COLOR_WRITEMASK, prev_color_mask);
     glGetBooleanv(GL_DEPTH_WRITEMASK, &prev_depth_mask);
     const GLboolean prev_scissor = glIsEnabled(GL_SCISSOR_TEST);
@@ -1800,6 +1937,8 @@ void QuestXR::pump_loading_frame() {
         XrCompositionLayerProjectionView proj_views[2] = {};
         XrCompositionLayerProjection proj_layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION, nullptr, 0,
                                                 impl_->local_space, 2, proj_views};
+        XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr, 0,
+                                         impl_->local_space, XR_EYE_VISIBILITY_BOTH, {}, {}, {}};
 
         if (vr.should_render) {
             bool eyes_ok = true;
@@ -1881,7 +2020,7 @@ void QuestXR::pump_loading_frame() {
                 const float dist = 1.65f;
                 const float sy = std::sin(impl_->screen_yaw_rad), cy = std::cos(impl_->screen_yaw_rad);
                 const float half_yaw = impl_->screen_yaw_rad * 0.5f;
-                XrCompositionLayerQuad hud_layer{
+                hud_layer = {
                     XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
                     XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                     impl_->local_space, XR_EYE_VISIBILITY_BOTH,
@@ -1937,6 +2076,8 @@ void QuestXR::pump_loading_frame() {
     glViewport(prev_vp[0], prev_vp[1], prev_vp[2], prev_vp[3]);
     glUseProgram(static_cast<GLuint>(prev_prog));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_vbo));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex0));
     glActiveTexture(static_cast<GLenum>(prev_active_tex));
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
     glColorMask(prev_color_mask[0], prev_color_mask[1], prev_color_mask[2], prev_color_mask[3]);

@@ -632,17 +632,23 @@ bool StoreyBuilder::step() {
     switch (stage_) {
         case kMass: {
             if (part_ == 0) plan();
+            if (VrState::get().active) {
+                // In 6DoF VR, enclosed interior masonry + add_vr_ceiling() replace the 2D top-down
+                // black void-blocker shells (lay_slabs, back_walls, close_walls, seam_).
+                seam_.clear();
+                storey_.mass = count();
+                first_ = count();
+                part_ = 0;
+                stage_ = hall_.raise ? kWalls : kEdges;
+                break;
+            }
             const bool goes_on = hall_.surround && hall_.surround(site_, part_++, corners);
             put_aside_seam(site_.walls, corners, from, seam_);
             if (goes_on) break;
             if (hall_.surround) (hall_.outside ? hall_.outside : back_walls)(site_, corners);
             storey_.mass = count();
-            if (!VrState::get().active) {
-                if (hall_.surround) (hall_.close ? hall_.close : close_walls)(site_, corners);
-                corners.insert(corners.end(), seam_.begin(), seam_.end());
-            } else {
-                seam_.clear();
-            }
+            if (hall_.surround) (hall_.close ? hall_.close : close_walls)(site_, corners);
+            corners.insert(corners.end(), seam_.begin(), seam_.end());
             first_ = count();
             part_ = 0;
             stage_ = hall_.raise ? kWalls : kEdges;

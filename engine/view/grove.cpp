@@ -1,4 +1,5 @@
 #include "view/grove.h"
+#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -34,7 +35,9 @@ uint32_t packed(double red, double green, double blue, double alpha) { return pa
 
 void Grove::open(Quality quality, double unit, const PlantSight& sight) {
     constexpr double kCoarse = 1.8, kLarge = 4;
-    const int finer = quality == Quality::kSmallest || unit < kCoarse ? 1 : is_full(quality) && unit > kLarge && graphics_.largest_texture() >= 4096 ? 4 : 2;
+    const VrState& vr_grove = VrState::get();
+    const bool vr_ultra_grove = vr_grove.active && vr_grove.comfort.graphics_preset >= 1 && graphics_.largest_texture() >= 4096;
+    const int finer = vr_ultra_grove ? 4 : (quality == Quality::kSmallest || unit < kCoarse ? 1 : is_full(quality) && unit > kLarge && graphics_.largest_texture() >= 4096 ? 4 : 2);
     const int width = 1024 * finer, height = 512 * finer;
     if (width != page_width_ || is_full(quality) != is_full(quality_)) close();
     quality_ = quality;

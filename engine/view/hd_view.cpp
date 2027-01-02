@@ -53,7 +53,7 @@ HdView::HdView(World& world, Drawing& drawing, Picture& picture, HdView* first)
       third_view_(world.memory.names.number("NovaThirdView")), third_flight_(world.memory.names.number("NovaThirdFlight")),
       third_x_(world.memory.names.number("NovaThirdAtX")), third_y_(world.memory.names.number("NovaThirdAtY")),
       third_through_(world.memory.names.number("NovaThirdThrough")), third_door_(world.memory.names.number("NovaThirdDoor")),
-      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), paused_(world.memory.names.number("Paused")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), link_death_(find_object(world.game, "oLinkDeath")), fade_to_game_over_(world.memory.names.number("FadeToGameOver")), game_over_(world.memory.names.number("GameOver")), show_menu_(world.memory.names.number("ShowMenu")), facing_name_(world.memory.names.number("Facing")), in_door_facing_name_(world.memory.names.number("InDoor_Facing")), index_name_(world.memory.names.number("Index")), sword_sprite_(find_sprite(world.game, "sItem_Sword_Inventory") >= 0 ? find_sprite(world.game, "sItem_Sword_Inventory") : find_sprite(world.game, "sItem_Sword")), shield_sprite_(find_sprite(world.game, "sItem_Shield")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
+      third_holds_(world.memory.names.number("NovaThirdHolds")), third_side_(world.memory.names.number("NovaSide")), third_talks_(world.memory.names.number("NovaThirdTalks")), third_off_(world.memory.names.number("NovaThirdOff")), third_shoulder_(world.memory.names.number("NovaShoulder")), vr_world_name_(world.memory.names.number("NovaVRWorld")), link_state_name_(world.memory.names.number("State")), pond_(find_object(world.game, "oGemPondWater")), menu_game_(find_object(world.game, "oMenu_Game")), inventory_(find_object(world.game, "oInventory")), map_obj_(find_object(world.game, "oMap")), dialogue_box_(find_object(world.game, "oDialogueBox")), chess_board_(find_object(world.game, "oChessBoard")), link_death_(find_object(world.game, "oLinkDeath")), fade_to_game_over_(world.memory.names.number("FadeToGameOver")), game_over_(world.memory.names.number("GameOver")), show_menu_(world.memory.names.number("ShowMenu")), facing_name_(world.memory.names.number("Facing")), in_door_facing_name_(world.memory.names.number("InDoor_Facing")), index_name_(world.memory.names.number("Index")), inventory_name_(world.memory.names.number("Inventory")), item_data_name_(world.memory.names.number("ItemData")), amount_name_(world.memory.names.number("Amount")), assists_name_(world.memory.names.number("NovaAssists")), bags_name_(world.memory.names.number("Bags")), slot_equiped_name_(world.memory.names.number("SlotEquiped")), slots_name_(world.memory.names.number("Slots")), item_class_name_(world.memory.names.number("ItemClass")), item_index_name_(world.memory.names.number("ItemIndex")), sword_sprite_(find_sprite(world.game, "sItem_Sword_Inventory") >= 0 ? find_sprite(world.game, "sItem_Sword_Inventory") : find_sprite(world.game, "sItem_Sword")), shield_sprite_(find_sprite(world.game, "sItem_Shield")), hud_heart_sprite_(find_sprite(world.game, "sHUD_Heart")), hud_rupee_sprite_(find_sprite(world.game, "sHUD_Icon_Rupees")), hud_key_sprite_(find_sprite(world.game, "sHUD_Icon_Keys")), forest_(drawing.graphics, shaders_), window_(drawing.graphics), between_(drawing.graphics) {
     game_view_.aim(1);
     scene_.camera = game_view_;
     watch_.on = true;
@@ -125,33 +125,38 @@ void HdView::sync_vr_globals() {
     }
 
     // Sync player stats for VR haptics / Hybrid HUD pulse and extract native sword/shield sprites for 3D voxel extrusion.
-    const Value* inv_val = globals.find(world_.memory.names.number("Inventory"));
+    const Value* inv_val = globals.find(inventory_name_);
     Struct* inv = inv_val ? inv_val->structure() : nullptr;
-    const Value* items_val = inv ? inv->find(world_.memory.names.number("ItemData")) : nullptr;
+    const Value* items_val = inv ? inv->find(item_data_name_) : nullptr;
     Array* items = items_val ? items_val->array() : nullptr;
-    const Name amount_name = world_.memory.names.number("Amount");
     if (items && items->values.size() > 44) {
         VrState& vr_mut = VrState::get();
         if (Struct* heart = items->values[17].structure()) {
-            const Value* hv_val = heart->find(amount_name);
+            const Value* hv_val = heart->find(amount_name_);
             if (hv_val && hv_val->is_number()) {
-                vr_mut.player_hearts = static_cast<int>(std::lround(read_number(hv_val, -1.0)));
+                vr_mut.player_hearts_q = std::max(0, static_cast<int>(std::lround(read_number(hv_val, 0.0) * 4.0)));
+            }
+        }
+        if (Struct* heart_max = items->values[18].structure()) {
+            const Value* hm_val = heart_max->find(amount_name_);
+            if (hm_val && hm_val->is_number()) {
+                vr_mut.player_hearts_max = static_cast<int>(std::lround(read_number(hm_val, -1.0)));
             }
         }
         if (Struct* magic = items->values[26].structure()) {
-            const Value* mv_val = magic->find(amount_name);
+            const Value* mv_val = magic->find(amount_name_);
             if (mv_val && mv_val->is_number()) {
                 vr_mut.player_magic = static_cast<int>(std::lround(read_number(mv_val, -1.0)));
             }
         }
         if (Struct* rupee = items->values[40].structure()) {
-            const Value* rv_val = rupee->find(amount_name);
+            const Value* rv_val = rupee->find(amount_name_);
             if (rv_val && rv_val->is_number()) {
                 vr_mut.player_rupees = static_cast<int>(std::lround(read_number(rv_val, -1.0)));
             }
         }
         if (Struct* key = items->values[20].structure()) {
-            const Value* kv_val = key->find(amount_name);
+            const Value* kv_val = key->find(amount_name_);
             if (kv_val && kv_val->is_number()) {
                 vr_mut.player_keys = static_cast<int>(std::lround(read_number(kv_val, -1.0)));
             }
@@ -188,37 +193,151 @@ void HdView::sync_vr_globals() {
                 }
             }
         }
+        // One-time native HUD sprite extraction (sHUD_Heart 0..4, sHUD_Icon_Rupees, sHUD_Icon_Keys) for diegetic VR HUD.
+        if (!vr_mut.hud_sprites.loaded && hud_heart_sprite_ >= 0) {
+            bool ok = true;
+            for (int f = 0; f < 5; ++f) {
+                Pixels px;
+                if (drawing_.read_picture(hud_heart_sprite_, static_cast<double>(f), px) && px.width > 0 && px.height > 0) {
+                    vr_mut.hud_sprites.hearts[f].width = px.width;
+                    vr_mut.hud_sprites.hearts[f].height = px.height;
+                    vr_mut.hud_sprites.hearts[f].rgba = std::move(px.rgba);
+                    vr_mut.hud_sprites.hearts[f].version++;
+                } else {
+                    ok = false;
+                }
+            }
+            if (hud_rupee_sprite_ >= 0) {
+                Pixels px;
+                if (drawing_.read_picture(hud_rupee_sprite_, 0.0, px) && px.width > 0 && px.height > 0) {
+                    vr_mut.hud_sprites.rupee.width = px.width;
+                    vr_mut.hud_sprites.rupee.height = px.height;
+                    vr_mut.hud_sprites.rupee.rgba = std::move(px.rgba);
+                    vr_mut.hud_sprites.rupee.version++;
+                }
+            }
+            if (hud_key_sprite_ >= 0) {
+                Pixels px;
+                if (drawing_.read_picture(hud_key_sprite_, 0.0, px) && px.width > 0 && px.height > 0) {
+                    vr_mut.hud_sprites.key.width = px.width;
+                    vr_mut.hud_sprites.key.height = px.height;
+                    vr_mut.hud_sprites.key.rgba = std::move(px.rgba);
+                    vr_mut.hud_sprites.key.version++;
+                }
+            }
+            if (ok) vr_mut.hud_sprites.loaded = true;
+        }
+        // Extract currently equipped inventory item sprite for native 3D voxel extrusion in Link's off-hand.
+        int equip_class = -1;
+        int equip_idx = 0;
+        const Value* bags_val = inv ? inv->find(bags_name_) : nullptr;
+        const Value* se_val = inv ? inv->find(slot_equiped_name_) : nullptr;
+        Array* bags = bags_val ? bags_val->array() : nullptr;
+        Array* se = se_val ? se_val->array() : nullptr;
+        if (bags && se && se->values.size() >= 2) {
+            const int bag_i = static_cast<int>(std::lround(read_number(&se->values[0], -1.0)));
+            const int slot_i = static_cast<int>(std::lround(read_number(&se->values[1], -1.0)));
+            if (bag_i >= 0 && static_cast<size_t>(bag_i) < bags->values.size()) {
+                if (Struct* bag = bags->values[static_cast<size_t>(bag_i)].structure()) {
+                    const Value* slots_val = bag->find(slots_name_);
+                    if (Array* slots = slots_val ? slots_val->array() : nullptr) {
+                        if (slot_i >= 0 && static_cast<size_t>(slot_i) < slots->values.size()) {
+                            if (Struct* slot = slots->values[static_cast<size_t>(slot_i)].structure()) {
+                                equip_class = static_cast<int>(std::lround(read_number(slot->find(item_class_name_), -1.0)));
+                                equip_idx = std::max(0, static_cast<int>(std::lround(read_number(slot->find(item_index_name_), 0.0))));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Sync semantic equipped item enum (drives lantern glow and fallback meshes).
+        switch (equip_class) {
+            case 5: vr_mut.equipped_item = VrEquippedItem::kBomb; break;
+            case 6: vr_mut.equipped_item = VrEquippedItem::kBoomerang; break;
+            case 7: vr_mut.equipped_item = VrEquippedItem::kBow; break;
+            case 8: vr_mut.equipped_item = VrEquippedItem::kRod; break;
+            case 19: vr_mut.equipped_item = VrEquippedItem::kHookshot; break;
+            case 24: vr_mut.equipped_item = VrEquippedItem::kLantern; break;
+            case 36: vr_mut.equipped_item = VrEquippedItem::kPotion; break;
+            case 39: vr_mut.equipped_item = VrEquippedItem::kRod; break;
+            default: vr_mut.equipped_item = VrEquippedItem::kDefault; break;
+        }
+        const int item_key = (equip_class >= 0 && equip_class != 41 && equip_class != 44) ? (equip_class * 256 + equip_idx) : -1;
+        if (item_key != cached_item_key_) {
+            cached_item_key_ = item_key;
+            const char* obj_name = nullptr;
+            switch (equip_class) {
+                case 5: obj_name = "oItem_Bombs"; break;
+                case 6: obj_name = "oItem_Boomerang"; break;
+                case 7: obj_name = "oItem_Bow"; break;
+                case 8: obj_name = "oItem_Cane"; break;
+                case 9: obj_name = "oItem_Cape"; break;
+                case 13: obj_name = "oItem_Food"; break;
+                case 19: obj_name = "oItem_Hookshot"; break;
+                case 24: obj_name = "oItem_Lamp"; break;
+                case 30: obj_name = "oItem_Mirror"; break;
+                case 35: obj_name = "oItem_Pop"; break;
+                case 36: obj_name = "oItem_Potion"; break;
+                case 37: obj_name = "oItem_Powder"; break;
+                case 39: obj_name = "oItem_Rod"; break;
+                case 43: obj_name = "oItem_Stopwatch"; break;
+                case 48: obj_name = "oItem_Coupon"; break;
+                default: break;
+            }
+            bool extracted = false;
+            if (obj_name) {
+                const int oid = find_object(world_.game, obj_name);
+                if (oid >= 0 && static_cast<size_t>(oid) < world_.game.objects.size()) {
+                    const int spr = world_.game.objects[static_cast<size_t>(oid)].sprite;
+                    Pixels px;
+                    if (spr >= 0 && drawing_.read_picture(spr, static_cast<double>(equip_idx), px) && px.width > 0 && px.height > 0) {
+                        vr_mut.voxel_item.width = px.width;
+                        vr_mut.voxel_item.height = px.height;
+                        vr_mut.voxel_item.rgba = std::move(px.rgba);
+                        vr_mut.voxel_item.version++;
+                        extracted = true;
+                    }
+                }
+            }
+            if (!extracted) {
+                vr_mut.voxel_item.width = 0;
+                vr_mut.voxel_item.height = 0;
+                vr_mut.voxel_item.rgba.clear();
+                vr_mut.voxel_item.version++;
+            }
+        }
 #if defined(BEYOND_VR_DEV_CHEATS)
         if (vr.comfort.cheat_infinite_hearts) {
             Struct* heart = items->values[17].structure();
             Struct* heart_max = items->values[18].structure();
             if (heart && heart_max) {
-                const double cap = std::max(read_number(heart_max->find(amount_name), 20.0), 3.0);
-                heart->set(amount_name, Value(cap));
+                const double cap = std::max(read_number(heart_max->find(amount_name_), 20.0), 3.0);
+                heart->set(amount_name_, Value(cap));
             }
-            const Value* assists_val = globals.find(world_.memory.names.number("NovaAssists"));
+            const Value* assists_val = globals.find(assists_name_);
             if (Array* assists = assists_val ? assists_val->array() : nullptr) {
                 if (!assists->values.empty()) assists->values[0] = Value(true);
             }
         }
         if (vr.comfort.cheat_infinite_items) {
             if (Struct* bombs = items->values[5].structure()) {
-                if (const Value* bv = bombs->find(amount_name)) {
+                if (const Value* bv = bombs->find(amount_name_)) {
                     if (Array* ba = bv->array(); ba && !ba->values.empty()) ba->values[0] = Value(99.0);
                 }
             }
             if (Struct* arrows = items->values[1].structure()) {
-                if (const Value* av = arrows->find(amount_name)) {
+                if (const Value* av = arrows->find(amount_name_)) {
                     if (Array* aa = av->array(); aa && !aa->values.empty()) aa->values[0] = Value(99.0);
                 }
             }
             if (Struct* magic = items->values[26].structure()) {
-                magic->set(amount_name, Value(64.0));
+                magic->set(amount_name_, Value(64.0));
             }
         }
         if (vr.comfort.cheat_max_rupees) {
             if (Struct* rupee = items->values[40].structure()) {
-                rupee->set(amount_name, Value(9999.0));
+                rupee->set(amount_name_, Value(9999.0));
             }
         }
 #endif
@@ -412,8 +531,11 @@ void HdView::open(Quality quality) {
 void HdView::open_lens() {
     // Behind him glow and halos are larger, so in the lighter qualities they are as soft on fewer pixels.
     const TiltedCamera& camera = scene_.camera;
-    if (from_behind_) lens_.open(static_cast<int>(std::lround(Scene::kHeight * aspect_)), Scene::kHeight, VrState::get().active ? 4 : (is_full(quality_) ? 2 : 3));
+    const VrState& vr = VrState::get();
+    const int vr_div = vr.comfort.graphics_preset >= 1 ? 2 : 3;
+    if (from_behind_) lens_.open(static_cast<int>(std::lround(Scene::kHeight * aspect_)), Scene::kHeight, vr.active ? vr_div : (is_full(quality_) ? 2 : 3));
     else lens_.open(static_cast<int>(std::lround(camera.width())), static_cast<int>(std::lround(camera.height())));
+    last_vr_preset_ = vr.comfort.graphics_preset;
 }
 
 // The guest changes games without a picture of the title between them.
@@ -616,10 +738,13 @@ void HdView::begin_picture() {
     scale_ = step.scale;
     fitting_ = fit_to(shown, quality_, scale_, from_behind_, is_fine_);
     if (from_behind_ && std::max(fitting_.scene.width, fitting_.scene.height) > graphics_.largest_texture()) fitting_.scene = fitting_.finished;
-    if (VrState::get().active && from_behind_) {
-        constexpr int kVrMaxScene = 2048;
-        if (fitting_.scene.width > kVrMaxScene || fitting_.scene.height > kVrMaxScene) {
-            const double s = static_cast<double>(kVrMaxScene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
+    const VrState& vr_pic = VrState::get();
+    if (vr_pic.active && from_behind_) {
+        const int vr_max_scene = vr_pic.comfort.graphics_preset >= 2 ? 2304
+                               : vr_pic.comfort.graphics_preset == 1 ? 2048
+                                                                     : 1792;
+        if (fitting_.scene.width > vr_max_scene || fitting_.scene.height > vr_max_scene) {
+            const double s = static_cast<double>(vr_max_scene) / static_cast<double>(std::max(fitting_.scene.width, fitting_.scene.height));
             fitting_.scene.width = std::max(1, static_cast<int>(std::lround(fitting_.scene.width * s)));
             fitting_.scene.height = std::max(1, static_cast<int>(std::lround(fitting_.scene.height * s)));
         }
@@ -629,7 +754,7 @@ void HdView::begin_picture() {
     // The pictures of plants for the lighter qualities show them from the south, so for this eye they have every leaf there, too.
     rooms_.use(fineness());
     if (turns_over) follower_.begin();
-    if (turns_over || (from_behind_ && std::fabs(aspect - aspect_) > 0.01)) {
+    if (turns_over || (from_behind_ && std::fabs(aspect - aspect_) > 0.01) || (vr_pic.active && vr_pic.comfort.graphics_preset != last_vr_preset_)) {
         lens_.close();
         open_lens();
     }
@@ -968,27 +1093,67 @@ void HdView::end() {
         const VrState& vr_lamp = VrState::get();
         if (vr_lamp.active && vr_lamp.mode == VrCameraMode::kFirstPerson && rooms_.current()) {
             if (const Instance* const link = world_.first(things_.link())) {
+                const Lighting::Room& cur_room = lighting_.room_at(link->x, link->y);
                 const bool holding_lantern = (vr_lamp.equipped_item == VrEquippedItem::kLantern);
-                const float flicker = 0.94f + 0.06f * std::sin(static_cast<float>(time_) * 0.21f) * std::cos(static_cast<float>(time_) * 0.37f);
-                const float gain = (holding_lantern ? 1.18f : 0.86f) * flicker;
-                const float floor_z = static_cast<float>(rooms_.is_low(link->x, link->y) ? kLowerFloor : 0.0);
-                Lamp lantern{};
-                lantern.x = static_cast<float>(link->x);
-                lantern.y = static_cast<float>(link->y);
-                lantern.z = floor_z + 13.0f;
-                lantern.reach = holding_lantern ? 136.0f : 96.0f;
-                lantern.colour = {0.96f * gain, 0.64f * gain, 0.30f * gain};
-                lantern.halo = holding_lantern ? 0.12f : 0.04f;
-                lantern.flame = true;
-                lantern.worn = 0;  // Owned by player 0 so Link never casts a dark shadow wedge on himself
-                lantern.burns = 1.0f;
-                lighting_.guests.push_back({-201, lantern, holding_lantern ? 1.0f : 0.72f, 0.0f});
+                const bool dark_indoor = cur_room.closed && (cur_room.dark || cur_room.open < 0.35f);
+                const bool dark_outdoor = !cur_room.closed && (cur_room.dark || cur_room.dusk > 0.25f);
+                const bool emit_lantern = (cur_room.closed && holding_lantern) || dark_indoor || (dark_outdoor && holding_lantern);
+                if (emit_lantern) {
+                    const float flicker = 0.94f + 0.06f * std::sin(static_cast<float>(time_) * 0.21f) * std::cos(static_cast<float>(time_) * 0.37f);
+                    const float gain = (holding_lantern ? 0.68f : 0.50f) * flicker;
+                    const float floor_z = static_cast<float>(rooms_.is_low(link->x, link->y) ? kLowerFloor : 0.0);
+                    Lamp lantern{};
+                    lantern.x = static_cast<float>(link->x);
+                    lantern.y = static_cast<float>(link->y);
+                    lantern.z = floor_z + 13.0f;
+                    lantern.reach = holding_lantern ? 108.0f : 84.0f;
+                    lantern.colour = {0.96f * gain, 0.64f * gain, 0.30f * gain};
+                    lantern.halo = holding_lantern ? 0.04f : 0.02f;
+                    lantern.flame = false;  // Keep flame=false so ambient dungeon moths (Wings) do not swarm Link
+                    lantern.worn = 0;       // Owned by player 0 so Link never casts a dark shadow wedge on himself
+                    lantern.burns = 1.0f;
+                    lighting_.guests.push_back({-201, lantern, holding_lantern ? 0.62f : 0.48f, 0.0f});
+                }
             }
         }
     }
     lighting_.see_over(game_view_.rim());
     lighting_.turn_to(from_behind_ ? scene_.camera.turn() : 0);
     lighting_.update(place_x_, place_y_, time_, staging_.stage(), passed_);
+    if (VrState::get().active) {
+        if (const Instance* const link = world_.first(things_.link())) {
+            const Lighting::Room& cur = lighting_.room_at(link->x, link->y);
+            const Mood& m = cur.mood;
+            const float open_f = std::clamp(cur.open, 0.15f, 1.0f);
+            VrHandLighting hl;
+            hl.amb_r = std::clamp(m.ambient.red * (0.48f + 0.32f * open_f), 0.10f, 0.65f);
+            hl.amb_g = std::clamp(m.ambient.green * (0.48f + 0.32f * open_f), 0.10f, 0.65f);
+            hl.amb_b = std::clamp(m.ambient.blue * (0.48f + 0.32f * open_f), 0.12f, 0.72f);
+            const float sun_scale = cur.closed ? (0.35f * open_f) : (0.72f * (1.0f - 0.45f * cur.dusk));
+            hl.key_r = std::clamp(cur.sun.red * sun_scale + m.ambient.red * 0.25f, 0.12f, 0.85f);
+            hl.key_g = std::clamp(cur.sun.green * sun_scale + m.ambient.green * 0.25f, 0.12f, 0.85f);
+            hl.key_b = std::clamp(cur.sun.blue * sun_scale + m.ambient.blue * 0.25f, 0.14f, 0.88f);
+            float wr = 0.0f, wg = 0.0f, wb = 0.0f;
+            const auto accum_lamp = [&](const Lamp& lp) {
+                if (lp.reach <= 1.0f || lp.burns <= 0.01f) return;
+                const float dx = lp.x - static_cast<float>(link->x);
+                const float dy = lp.y - static_cast<float>(link->y);
+                const float dist = std::hypot(dx, dy);
+                if (dist >= lp.reach * 1.4f) return;
+                const float att = std::clamp(1.0f - dist / (lp.reach * 1.4f), 0.0f, 1.0f);
+                const float w = att * att * lp.burns;
+                wr += lp.colour.red * w;
+                wg += lp.colour.green * w;
+                wb += lp.colour.blue * w;
+            };
+            for (const Lamps::Known& k : lighting_.lamps().all()) accum_lamp(k.lamp);
+            for (const Lighting::Guest& g : lighting_.guests) accum_lamp(g.lamp);
+            hl.warm_r = std::clamp(wr * 0.75f, 0.0f, 0.85f);
+            hl.warm_g = std::clamp(wg * 0.75f, 0.0f, 0.65f);
+            hl.warm_b = std::clamp(wb * 0.75f, 0.0f, 0.45f);
+            VrState::get().hand_lighting = hl;
+        }
+    }
     rooms_.each([&](const RoomModel& model) {
         const double wave = effects_.sand_wave(model.index);
         if (wave > 0) lighting_.shade_openings(model.index, SandWave::sunlight(wave));
@@ -1462,11 +1627,6 @@ void HdView::draw_rooms(float early) {
         VrState& vr = VrState::get();
         if (vr.active && vr.should_render && vr.callbacks.begin_eye && from_behind_) {
             Instance* const link_inst = world_.first(things_.link());
-            if (link_inst) {
-                vr.player_world_x = static_cast<float>(link_inst->x);
-                vr.player_world_y = static_cast<float>(link_inst->y);
-                vr.has_player_world = true;
-            }
             const int link_state = link_inst ? static_cast<int>(read_number(link_inst->find(link_state_name_), 0)) : 0;
             const bool chest_scene = (link_state == 8 || link_state == 9);  // kOpensChest / kHoldsUp
             const bool is_fp = (vr.mode == VrCameraMode::kFirstPerson);
@@ -1740,16 +1900,7 @@ void HdView::look_ahead(const Instance& link, const TiltedCamera& before) {
     TiltedCamera next = before;
     next.take(eye);
     const Rectangle floor = next.floor_seen(kLowerFloor, scene_.atlas.above);
-    Rectangle seen{floor.left - kMore, floor.top - kAbove, floor.right + kMore, floor.bottom + kMore};
-    if (VrState::get().active) {
-        // Ensure full 360-degree head-turn + open-doorway adjacent rooms stay painted in the 2D floor atlas.
-        constexpr float kVrAtlasReach = 240.0f;
-        seen.left = std::min(seen.left, static_cast<float>(link.x) - kVrAtlasReach);
-        seen.right = std::max(seen.right, static_cast<float>(link.x) + kVrAtlasReach);
-        seen.top = std::min(seen.top, static_cast<float>(link.y) - kVrAtlasReach);
-        seen.bottom = std::max(seen.bottom, static_cast<float>(link.y) + kVrAtlasReach);
-    }
-    scene_.atlas.see(seen);
+    scene_.atlas.see({floor.left - kMore, floor.top - kAbove, floor.right + kMore, floor.bottom + kMore});
 }
 
 void HdView::look_from_behind() {
@@ -1773,7 +1924,6 @@ void HdView::look_from_behind() {
     // A scene can let it go around something else, straight through walls.
     wish.through = global(third_through_, 0) > 0.5;
     if (VrState::get().active) {
-        sync_vr_globals();
         const VrState& vr = VrState::get();
         // Rig orbits Link only via Right-Stick snap/smooth yaw; live HMD rotation pivots in place in draw_rooms().
         wish.turn = static_cast<double>(vr.snap_yaw_deg);

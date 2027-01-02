@@ -1,4 +1,5 @@
 #include "view/meadow_builder.h"
+#include "core/vr_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -207,16 +208,18 @@ void MeadowBuilder::grow_tile(int column, int row) {
     planter_.go_to(here.lower ? Meadow::kOnLower : Meadow::kOnUpper, here.lower ? kLowerFloor : 0, to_path_[index(column, row)] < 1.5 * kTile);
     if (line && !beside) grow_edge(*line, left, top);
 
-    constexpr int kAcross = 2, kDown = 3;
+    const VrState& vr_meadow = VrState::get();
+    const bool vr_lush = vr_meadow.active && vr_meadow.comfort.graphics_preset >= 1;
+    const int kAcross = vr_lush ? 3 : 2, kDown = 3;
     for (int i = 0; i < kAcross * kDown; i++) {
         const Own place(left + i % kAcross * 4, top + i / kAcross * 2);
         const double x = left + (i % kAcross + 0.5 + (place(0) - 0.5) * 0.9) * kTile / kAcross;
         const double y = top + (i / kAcross + 0.25 + 0.5 * (i % kAcross) + (place(1) - 0.5) * 1.1) * kTile / kDown;
         if (line && !line->has_grass(x - left, y - top, 0.8)) continue;
         if (is_in_trunk(x, y, here.lower)) continue;
-        // Grass is thick below the trees and along walls. The open field stays calm: short turf, on which a few tufts stand together here and
-        // there, and in some places clover.
-        const double wild = 1 - smooth(3, 15, between_tiles(to_shut_, x, y));
+        // Grass is thick below the trees and along walls. In VR eye-height views, enrich open-field turf with denser 3D blades and tufts.
+        const double base_wild = 1 - smooth(3, 15, between_tiles(to_shut_, x, y));
+        const double wild = vr_lush ? std::max(base_wild, 0.28) : base_wild;
         const double patch = patches_.at(std::fmod(std::fabs(x), 256), std::fmod(std::fabs(y), 256));
         if (place(9) < 0.92 * wild) {
             constexpr double kLeast = 2.2;
@@ -225,10 +228,10 @@ void MeadowBuilder::grow_tile(int column, int row) {
             planter_.add_blades(x, y, high, 1 - 0.36 * wild);
             // Single blades stand higher.
             if (place(6) < 0.40 * wild && high < highest) planter_.add_blade(x + (place(7) - 0.5) * 4, y + 0.6, high * place.between(8, 1.2, 1.7) + 0.6, (place(10) - 0.5) * 6, 0.8);
-        } else if (patch > 0.77) {
-            if (place(4) < 0.42) planter_.add_clover(x + (place(5) - 0.5) * 4, y + 0.8);
-        } else if (place(4) < 0.10 * smooth(0.50, 0.66, patch)) {
-            planter_.add_tuft(x, y, place.between(5, 2.0, 3.6), 4 + static_cast<int>(3 * place(7)), place.between(8, 3.6, 7.0));
+        } else if (patch > (vr_lush ? 0.70 : 0.77)) {
+            if (place(4) < (vr_lush ? 0.55 : 0.42)) planter_.add_clover(x + (place(5) - 0.5) * 4, y + 0.8);
+        } else if (place(4) < (vr_lush ? 0.24 : 0.10) * smooth(0.42, 0.66, patch)) {
+            planter_.add_tuft(x, y, place.between(5, 2.0, 3.8), 4 + static_cast<int>(3 * place(7)), place.between(8, 3.6, 7.2));
         }
     }
 

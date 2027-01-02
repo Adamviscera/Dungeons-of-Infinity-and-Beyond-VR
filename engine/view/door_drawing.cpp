@@ -280,15 +280,15 @@ void DoorDrawing::draw_way(const Frame& frame, const RoomModel& room, const Door
     put(graphics_, "Stair", {static_cast<float>(stone >> 16) / 255, static_cast<float>(stone >> 8 & 255) / 255, static_cast<float>(stone & 255) / 255, shown});
     // One sees all of it from both of its ends.
     const Door::Middle middle = door.middle(), walked = walked_.middle();
-    bool beyond_loaded = false;
-    if (door.beyond >= 0) {
-        each(!door.lower, [&](const RoomModel& behind, const Doorway&) {
-            if (behind.index == door.beyond) beyond_loaded = true;
-        });
+    bool vr_always_open = false;
+    if (VrState::get().active && AllAround::is_on() && !door.secret && !door.veiled && !door.hole && door.status == Door::kOpen) {
+        vr_always_open = has_other(door);
+        if (!vr_always_open && door.beyond >= 0) {
+            each(!door.lower, [&](const RoomModel& behind, const Doorway&) {
+                if (behind.index == door.beyond) vr_always_open = true;
+            });
+        }
     }
-    const bool vr_always_open = VrState::get().active && AllAround::is_on() &&
-                                !door.secret && !door.veiled && !door.hole &&
-                                door.status == Door::kOpen && (has_other(door) || beyond_loaded);
     const bool is_open = vr_always_open || (AllAround::is_on() && open_ > 0 && std::fabs(middle.x - walked.x) + std::fabs(middle.y - walked.y) < 1);
     const float open_amount = vr_always_open ? 1.0f : open_;
     if (is_open) {
@@ -331,13 +331,12 @@ void DoorDrawing::draw_model(const Frame& frame, const RoomModel& room, const Do
     each(!door.lower, [&](const RoomModel& behind, const Doorway& other) {
         if (is_other_end(door, other.door)) has_next = true, its_light = frame.lighting.room(behind.index).open * behind.present;
     });
-    bool beyond_same_floor = false;
-    if (door.beyond >= 0) {
+    bool leads_on = has_next || has_other(door);  // also while that room falls asleep behind him
+    if (!leads_on && VrState::get().active && door.beyond >= 0) {
         each(!door.lower, [&](const RoomModel& behind, const Doorway&) {
-            if (behind.index == door.beyond) beyond_same_floor = true;
+            if (behind.index == door.beyond) leads_on = true;
         });
     }
-    const bool leads_on = has_next || has_other(door) || (VrState::get().active && beyond_same_floor);  // also while that room falls asleep behind him
     const WallFrame::Place begins = doorway.frame.at(Door::kWide / 2, Door::kDeep, 0);
     const double half = door.across * (door.middle().x - begins.x) + door.down * (door.middle().y - begins.y), whole = has_next ? half : 2 * half;
     const bool gate = door.gate && door.vaulted;

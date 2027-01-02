@@ -59,7 +59,7 @@ const char* OpenGL::load(Find find) {
     if (offers("GL_EXT_texture_filter_anisotropic")) {
         float max_aniso = 1.0f;
         GetFloatv(gl::kMaxTextureMaxAnisotropyExt, &max_aniso);
-        max_anisotropy = std::clamp(max_aniso, 1.0f, 8.0f);
+        max_anisotropy = std::clamp(max_aniso, 1.0f, 16.0f);
     }
     if (more && std::strstr(more, "OES_get_program_binary")) {
         int formats = 0;

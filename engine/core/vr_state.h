@@ -28,6 +28,19 @@ struct VrSpritePixels {
     uint32_t version = 0;
 };
 
+struct VrHandLighting {
+    float amb_r = 0.30f, amb_g = 0.31f, amb_b = 0.36f;
+    float key_r = 0.68f, key_g = 0.66f, key_b = 0.62f;
+    float warm_r = 0.26f, warm_g = 0.17f, warm_b = 0.08f;
+};
+
+struct VrHudSprites {
+    VrSpritePixels hearts[5];  // sHUD_Heart frames 0..4 (empty -> quarter -> half -> 3/4 -> full)
+    VrSpritePixels rupee;      // sHUD_Icon_Rupees
+    VrSpritePixels key;        // sHUD_Icon_Keys
+    bool loaded = false;
+};
+
 enum class VrEquippedItem : int {
     kDefault = 0,
     kBow = 1,
@@ -100,6 +113,7 @@ struct VrComfortSettings {
     int camera_distance = 1;        // 3rd-person distance preset: 0 = Close (58), 1 = Standard (74), 2 = Wide (92)
     int haptics_level = 2;          // Touch Plus haptics strength: 0 = Off, 1 = Medium (60%), 2 = Full (100%)
     int refresh_rate_hz = 90;       // Target Quest display refresh rate: 72 or 90 Hz
+    int graphics_preset = 2;        // Quest 3 quality preset: 0 = Balanced, 1 = High, 2 = Ultra (default)
     bool quick_menu_open = false;   // In-VR dedicated VR Settings overlay toggle (click both sticks L3+R3)
     int quick_menu_cursor = 0;      // Selected row in VR Settings menu
     bool recenter_requested = false;  // One-shot recenter trigger from VR Settings menu
@@ -130,24 +144,24 @@ struct VrState {
     bool rendered_hud = false;       // Set true when HUD quad layer was drawn this frame
     bool in_title_menu = false;      // True when 3D Vista title screen is active
     bool in_game_menu = false;       // True when full-screen pause/inventory/map/chess menu is open
-    bool in_dialogue = false;
-    float player_world_x = 0.0f;
-    float player_world_y = 0.0f;
-    bool has_player_world = false;        // True when an in-world dialog box (chest, NPC, sign) is open
+    bool in_dialogue = false;        // True when an in-world dialog box (chest, NPC, sign) is open
     bool loading_world = false;      // True while 3D VR gameplay room/shaders are initializing
 
     VrCameraMode mode = VrCameraMode::kFirstPerson;
     VrEquippedItem equipped_item = VrEquippedItem::kDefault;
-    int player_hearts = -1;         // Populated by HdView when available (-1 = unknown)
+    int player_hearts_q = -1;       // Player health in quarter-hearts (4 = 1.0 heart, -1 = unknown)
+    int player_hearts_max = -1;     // Max heart containers (whole hearts, -1 = unknown)
     int player_magic = -1;
     int player_rupees = -1;
     int player_keys = -1;
     VrSpritePixels voxel_sword;     // Native equipped sword sprite pixels for 3D voxel extrusion
     VrSpritePixels voxel_shield;    // Native equipped shield sprite pixels for 3D voxel extrusion
+    VrSpritePixels voxel_item;      // Native equipped inventory item sprite pixels for 3D voxel extrusion
+    VrHandLighting hand_lighting;   // Live room ambient + sun + torchlight at Link's position
+    VrHudSprites hud_sprites;       // Extracted native HUD sprites (hearts, rupee, key)
 
     float snap_yaw_deg = 0.0f;      // Accumulated right-stick snap/smooth turn yaw in degrees
     float base_yaw_deg = 0.0f;      // Recentered HMD yaw offset in degrees
-    float units_per_meter = 16.0f;  // Base game units per meter
 
     VrEyePose eyes[2];
     VrControllerInput input;

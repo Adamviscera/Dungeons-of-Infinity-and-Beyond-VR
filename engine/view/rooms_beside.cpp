@@ -1,6 +1,5 @@
 // How light comes on in the rooms and goes out again, and what of them a window shows that has more in it than the game's picture.
 #include <algorithm>
-#include <cmath>
 
 #include "core/vr_state.h"
 #include "view/all_around.h"

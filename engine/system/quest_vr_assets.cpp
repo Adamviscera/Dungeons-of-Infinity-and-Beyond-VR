@@ -74,10 +74,7 @@ uniform mat4 u_mvp;
 uniform mat4 u_model;
 varying vec3 v_normal;
 varying vec3 v_color;
-varying vec3 v_world;
 void main() {
-    vec4 world = u_model * vec4(a_pos, 1.0);
-    v_world = world.xyz;
     v_normal = normalize((u_model * vec4(a_normal, 0.0)).xyz);
     v_color = a_color;
     gl_Position = u_mvp * vec4(a_pos, 1.0);
@@ -88,18 +85,19 @@ constexpr const char* kLit3DFrag = R"(
 precision mediump float;
 varying vec3 v_normal;
 varying vec3 v_color;
-varying vec3 v_world;
 uniform float u_flicker;
+uniform vec3 u_amb;
+uniform vec3 u_key;
+uniform vec3 u_warm;
 void main() {
     vec3 n = normalize(v_normal);
     vec3 key_dir = normalize(vec3(0.32, 0.82, 0.48));
     vec3 fill_dir = normalize(vec3(-0.45, -0.20, 0.65));
     float key_d = max(dot(n, key_dir), 0.0);
     float fill_d = max(dot(n, fill_dir), 0.0);
-    vec3 amb = vec3(0.30, 0.31, 0.36);
-    vec3 key_c = vec3(0.68, 0.66, 0.62) * key_d;
-    vec3 warm = vec3(0.26, 0.17, 0.08) * (0.45 + 0.55 * fill_d) * u_flicker;
-    vec3 lit = v_color * (amb + key_c + warm);
+    vec3 key_c = u_key * (0.25 + 0.75 * key_d);
+    vec3 warm = u_warm * (0.45 + 0.55 * fill_d) * u_flicker;
+    vec3 lit = v_color * (u_amb + key_c + warm);
     gl_FragColor = vec4(min(lit, vec3(1.0)), 1.0);
 }
 )";
@@ -233,16 +231,6 @@ Mat4 mat4_proj_from_fov(float angle_left, float angle_right, float angle_up, flo
     p.m[11] = -1.0f;
     p.m[14] = -(2.0f * zfar * znear) / (zfar - znear);
     return p;
-}
-
-Mat4 mat4_yaw_y(float yaw_rad) {
-    const float c = std::cos(yaw_rad), s = std::sin(yaw_rad);
-    Mat4 r{};
-    r.m[0] = c;
-    r.m[2] = -s;
-    r.m[8] = s;
-    r.m[10] = c;
-    return r;
 }
 
 void quat_to_camera_angles(float qx, float qy, float qz, float qw, float& yaw_deg, float& pitch_deg, float& roll_deg) {
@@ -412,24 +400,27 @@ std::vector<VrVertex> build_voxel_sword_mesh(const VrSpritePixels& px) {
     const int bw = max_x - min_x + 1;
     const int bh = max_y - min_y + 1;
     const int longest = std::max(bw, bh);
-    const float cell = 0.54f / static_cast<float>(std::max(longest, 1));
-    const float half_w = 0.011f;
+    // Native sword sprites are drawn diagonally from bottom-left (pommel) to top-right (tip).
+    // Rotate -45 deg in the vertical YZ blade plane so the diagonal (+u,+v) points straight forward (-Z),
+    // the crossguard sits vertically (+Y/-Y), and the grip (~22% up from pommel) sits centered in Link's fist.
+    constexpr float kInvSqrt2 = 0.70710678f;
+    const float cell = 0.46f / (static_cast<float>(std::max(longest, 1)) * 1.41421356f);
+    const float half_w = 0.009f;
 
-    // Orient sprite so its top (min_y) points forward along -Z (blade tip) and grip sits in Link's right hand.
-    // u_axis = +X (blade width), v_axis = -Z (pommel -> blade tip), w_axis = +Y (blade thickness).
-    const float org[3] = {0.0f, 0.012f, 0.07f};
-    const float ux[3] = {1.0f, 0.0f, 0.0f};
-    const float vx[3] = {0.0f, 0.0f, -1.0f};
-    const float wx[3] = {0.0f, 1.0f, 0.0f};
-    const float cx = static_cast<float>(min_x + max_x + 1) * 0.5f;
+    const float org[3] = {0.0f, 0.014f, -0.025f};
+    const float ux[3] = {0.0f, kInvSqrt2, -kInvSqrt2};
+    const float vx[3] = {0.0f, -kInvSqrt2, -kInvSqrt2};
+    const float wx[3] = {-1.0f, 0.0f, 0.0f};
+    const float u_grip = static_cast<float>(bw) * 0.22f;
+    const float v_grip = static_cast<float>(bh) * 0.22f;
 
     v.reserve(static_cast<size_t>(bw * bh) * 18u);
     for (int y = min_y; y <= max_y; ++y) {
-        const float v0 = static_cast<float>(max_y - y) * cell;
+        const float v0 = (static_cast<float>(max_y - y) - v_grip) * cell;
         const float v1 = v0 + cell;
         for (int x = min_x; x <= max_x; ++x) {
             if (!voxel_opaque(px, x, y)) continue;
-            const float u0 = (static_cast<float>(x) - cx) * cell;
+            const float u0 = (static_cast<float>(x - min_x) - u_grip) * cell;
             const float u1 = u0 + cell;
             emit_voxel_cell(v, px, x, y, u0, u1, v0, v1, -half_w, half_w, org, ux, vx, wx);
         }
@@ -453,6 +444,40 @@ std::vector<VrVertex> build_voxel_shield_mesh(const VrSpritePixels& px) {
     const float ux[3] = {0.0f, 0.0f, 1.0f};
     const float vx[3] = {0.0f, 1.0f, 0.0f};
     const float wx[3] = {-1.0f, 0.0f, 0.0f};
+    const float cx = static_cast<float>(min_x + max_x + 1) * 0.5f;
+    const float cy = static_cast<float>(min_y + max_y + 1) * 0.5f;
+
+    v.reserve(static_cast<size_t>(bw * bh) * 18u);
+    for (int y = min_y; y <= max_y; ++y) {
+        const float v0 = (cy - static_cast<float>(y + 1)) * cell;
+        const float v1 = v0 + cell;
+        for (int x = min_x; x <= max_x; ++x) {
+            if (!voxel_opaque(px, x, y)) continue;
+            const float u0 = (static_cast<float>(x) - cx) * cell;
+            const float u1 = u0 + cell;
+            emit_voxel_cell(v, px, x, y, u0, u1, v0, v1, -half_w, half_w, org, ux, vx, wx);
+        }
+    }
+    return v;
+}
+
+std::vector<VrVertex> build_voxel_item_mesh(const VrSpritePixels& px) {
+    std::vector<VrVertex> v;
+    int min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+    if (!voxel_bounds(px, min_x, max_x, min_y, max_y)) return v;
+
+    const int bw = max_x - min_x + 1;
+    const int bh = max_y - min_y + 1;
+    const int longest = std::max(bw, bh);
+    const float cell = 0.16f / static_cast<float>(std::max(longest, 1));
+    const float half_w = 0.011f;
+
+    // Hold equipped inventory item cleanly in Link's left hand fist (+X right, +Y up, -Z forward),
+    // clear of the shield strapped to the left outer forearm (-X).
+    const float org[3] = {0.012f, 0.042f, -0.055f};
+    const float ux[3] = {1.0f, 0.0f, 0.0f};
+    const float vx[3] = {0.0f, 1.0f, 0.0f};
+    const float wx[3] = {0.0f, 0.0f, 1.0f};
     const float cx = static_cast<float>(min_x + max_x + 1) * 0.5f;
     const float cy = static_cast<float>(min_y + max_y + 1) * 0.5f;
 
