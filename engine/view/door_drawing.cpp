@@ -280,7 +280,11 @@ void DoorDrawing::draw_way(const Frame& frame, const RoomModel& room, const Door
     put(graphics_, "Stair", {static_cast<float>(stone >> 16) / 255, static_cast<float>(stone >> 8 & 255) / 255, static_cast<float>(stone & 255) / 255, shown});
     // One sees all of it from both of its ends.
     const Door::Middle middle = door.middle(), walked = walked_.middle();
-    const bool is_open = AllAround::is_on() && open_ > 0 && std::fabs(middle.x - walked.x) + std::fabs(middle.y - walked.y) < 1;
+    const bool vr_always_open = VrState::get().active && AllAround::is_on() &&
+                                !door.secret && !door.veiled && !door.hole &&
+                                door.status == Door::kOpen && (door.beyond >= 0 || has_other(door));
+    const bool is_open = vr_always_open || (AllAround::is_on() && open_ > 0 && std::fabs(middle.x - walked.x) + std::fabs(middle.y - walked.y) < 1);
+    const float open_amount = vr_always_open ? 1.0f : open_;
     if (is_open) {
         // What is around him stays as light as it is while one of the rooms goes and the other one comes.
         const Look look(graphics_, shaders_, frame);
@@ -288,8 +292,8 @@ void DoorDrawing::draw_way(const Frame& frame, const RoomModel& room, const Door
         draw_model(frame, room, doorway);
         look.put_room(frame.lighting.room(room.index), room.present);
     }
-    put(graphics_, "Shut", is_open ? 1 - open_ : 1.0f);
-    if (door.secret || (is_open && open_ >= 1)) return;
+    put(graphics_, "Shut", is_open ? 1 - open_amount : 1.0f);
+    if (door.secret || (is_open && open_amount >= 1)) return;
     if (door.gate && door.vaulted) put(graphics_, "Around", 4.0f);
     draw_opening(frame, doorway);
     if (door.gate && door.vaulted) put(graphics_, "Around", 1.0f);
@@ -374,7 +378,7 @@ void DoorDrawing::draw_model(const Frame& frame, const RoomModel& room, const Do
     const InDepth solid(graphics_, Graphics::kTested | Graphics::kHiding);
     for (const Part part : {kInside, kAround, kEnd, kFirstSide, kOtherSide}) {
         const bool is_side = part >= kFirstSide, is_first = part == kFirstSide;
-        if ((part == kEnd && leads_on) || (is_side && !room.relief.closed)) continue;
+        if ((part == kEnd && leads_on) || (is_side && !room.relief.closed) || (part == kAround && VrState::get().active)) continue;
         put(graphics_, "Stands", {static_cast<float>(is_side && door.down ? (is_first ? walls.west : walls.east) : door.x),
                                  static_cast<float>(is_side && door.across ? (is_first ? walls.north : walls.south) : door.y), 0});
         const WallMeshes::Mesh& mesh = model(part);

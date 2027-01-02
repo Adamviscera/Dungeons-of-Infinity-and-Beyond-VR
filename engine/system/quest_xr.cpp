@@ -117,6 +117,7 @@ struct QuestXR::Impl {
     bool focused = false;
     bool ext_perf = false;
     bool ext_refresh = false;
+    bool ext_layer_settings = false;
     bool opt_applied = false;
 
 
@@ -676,6 +677,12 @@ bool QuestXR::start(std::string& error) {
         extensions.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         d->ext_refresh = true;
     }
+#ifdef XR_FB_composition_layer_settings
+    if (has_ext(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME)) {
+        extensions.push_back(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
+        d->ext_layer_settings = true;
+    }
+#endif
 
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO, nullptr, 0, {}, 0, nullptr,
                              static_cast<uint32_t>(extensions.size()), extensions.data()};
@@ -696,7 +703,7 @@ bool QuestXR::start(std::string& error) {
 
     XrResult inst_res = xrCreateInstance(&ici, &d->xr_instance);
     if (XR_FAILED(inst_res)) {
-        d->ext_perf = d->ext_refresh = false;
+        d->ext_perf = d->ext_refresh = d->ext_layer_settings = false;
         std::vector<const char*> core_exts;
         core_exts.push_back(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME);
 #if defined(__ANDROID__)
@@ -1378,7 +1385,25 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
     const XrCompositionLayerBaseHeader* layers[3];
     uint32_t layer_count = 0;
     XrCompositionLayerProjectionView proj_views[2] = {};
-    XrCompositionLayerProjection proj_layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION, nullptr, 0,
+#ifdef XR_FB_composition_layer_settings
+    XrCompositionLayerSettingsFB proj_settings{
+        XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB, nullptr,
+        XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB};
+    XrCompositionLayerSettingsFB hud_settings{
+        XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB, nullptr,
+        XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB};
+    XrCompositionLayerSettingsFB menu_settings{
+        XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB, nullptr,
+        XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SUPER_SAMPLING_BIT_FB};
+    const void* const proj_next = impl_->ext_layer_settings ? &proj_settings : nullptr;
+    const void* const hud_next = impl_->ext_layer_settings ? &hud_settings : nullptr;
+    const void* const menu_next = impl_->ext_layer_settings ? &menu_settings : nullptr;
+#else
+    const void* const proj_next = nullptr;
+    const void* const hud_next = nullptr;
+    const void* const menu_next = nullptr;
+#endif
+    XrCompositionLayerProjection proj_layer{XR_TYPE_COMPOSITION_LAYER_PROJECTION, proj_next, 0,
                                             impl_->local_space, 2, proj_views};
 
     const bool submit_world = vr.should_render && (vr.rendered_world || (impl_->has_world_frame && fallback_texture == 0));
@@ -1515,7 +1540,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         {-dist * sy, hud_only ? -0.05f : (dialogue_only ? -0.04f : 0.02f), -dist * cy},
     };
     const XrExtent2Df quad_size = hud_only ? XrExtent2Df{1.50f, 0.84f} : (dialogue_only ? XrExtent2Df{1.65f, 0.93f} : (game_menu ? XrExtent2Df{2.05f, 1.15f} : XrExtent2Df{2.25f, 1.27f}));
-    XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
+    XrCompositionLayerQuad hud_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, hud_next,
                                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                                      impl_->local_space, XR_EYE_VISIBILITY_BOTH,
                                      {impl_->hud_swapchain.handle, {{0, 0}, {kHudWidth, kHudHeight}}, 0},
@@ -1526,7 +1551,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hud_layer);
     }
 
-    XrCompositionLayerQuad menu_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, nullptr,
+    XrCompositionLayerQuad menu_layer{XR_TYPE_COMPOSITION_LAYER_QUAD, menu_next,
                                       XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                                       impl_->local_space, XR_EYE_VISIBILITY_BOTH,
                                       {impl_->menu_swapchain.handle, {{0, 0}, {QuestVrMenu::kWidth, QuestVrMenu::kHeight}}, 0},

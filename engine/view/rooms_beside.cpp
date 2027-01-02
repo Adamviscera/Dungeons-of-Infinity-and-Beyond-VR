@@ -54,8 +54,9 @@ void RoomModels::light_up(bool is_first, float passed) {
 void RoomModels::light(RoomModel& room, bool at_once, float passed, float most) const {
     const bool is_there = is_shown(room), is_wide = beside_ != TiltedCamera::Sides();
     const float less = std::max(room.present - 0.07f * passed, 0.0f);
-    if (at_once) {
+    if (at_once || (is_there && VrState::get().active && room.relief.indoors)) {
         room.present = is_there ? 1 : room.relief.indoors ? less : 0;
+        if (is_there) room.dark = 0;
     } else if (!is_there) {
         room.dark = !is_wide ? 0 : room.present > 0 ? 1 : std::max(room.dark - passed / 24, 0.0f);
         room.present = less;
@@ -163,13 +164,10 @@ bool RoomModels::is_shown(const RoomModel& model) const {
     if (model.index == level_.here() || model.index == level_.next() || sees_far(model.place)) return true;
     const RoomModel* const here = current();
     const VrState& vr = VrState::get();
-    if (vr.active && vr.has_player_world && here) {
+    if (vr.active && here) {
         for (const Doorway& doorway : here->doorways) {
             const Door& door = doorway.door;
-            if (door.beyond != model.index || door.status != Door::kOpen || door.secret || door.veiled || door.hole) continue;
-            const double dx = door.middle().x - static_cast<double>(vr.player_world_x);
-            const double dy = door.middle().y - static_cast<double>(vr.player_world_y);
-            if (dx * dx + dy * dy <= 56.0 * 56.0) return true;
+            if (door.beyond == model.index && door.status == Door::kOpen && !door.secret && !door.veiled && !door.hole) return true;
         }
     }
     // Past the edges of the picture one sees a little more of the lower floor. Under the open sky the land goes on there.

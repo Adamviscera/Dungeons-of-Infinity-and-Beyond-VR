@@ -1,4 +1,5 @@
 #include "view/rooms.h"
+#include "core/vr_state.h"
 #include "system/quest_xr.h"
 
 #include <algorithm>
@@ -100,11 +101,20 @@ void RoomModels::update(double x, double y, Sure sure, int passed) {
     const bool is_first = models_.empty() || is_expected_;
     is_expected_ = false;
     others_.clear();
+    const RoomModel* const vr_here = VrState::get().active ? find(here) : nullptr;
+    const auto vr_through_open_door = [&](int idx) -> bool {
+        if (!vr_here) return false;
+        for (const Doorway& doorway : vr_here->doorways) {
+            const Door& door = doorway.door;
+            if (door.beyond == idx && door.status == Door::kOpen && !door.secret && !door.veiled && !door.hole) return true;
+        }
+        return false;
+    };
     for (int index = 0; index < level_.rooms(); index++) {
         Level::Room place;
         if (!level_.find_room(index, place)) continue;
         if (beside_ != TiltedCamera::Sides() && index != here && index != next) others_.push_back(place);
-        const bool is_seen = index == here || index == next || is_near(place, 0) || sees_far(place);
+        const bool is_seen = index == here || index == next || is_near(place, 0) || sees_far(place) || vr_through_open_door(index);
         if (!find(index) && (is_seen || is_near(place, kAhead))) fetch(index, place);
         const RoomModel* const model = find(index);
         const bool whole = sure == Sure::kComplete, is_needed = whole ? is_seen : sure == Sure::kPresent && (index == here || (slides_ && index == next));

@@ -1410,8 +1410,34 @@ void HdView::draw_rooms(float early) {
             const Instance* const fp_link = is_fp ? link_inst : nullptr;
             const double chest_back_y = (is_fp && chest_scene) ? 22.0 : 0.0;
             const double chest_up_z = (is_fp && chest_scene) ? 4.0 : 0.0;
-            const double target_rig_x = fp_link ? fp_link->x : (base_follow.x - rig_back * std::sin(rig_turn));
-            const double target_rig_y = fp_link ? (fp_link->y + chest_back_y) : (base_follow.y + rig_back * std::cos(rig_turn));
+            double target_rig_x = fp_link ? fp_link->x : (base_follow.x - rig_back * std::sin(rig_turn));
+            double target_rig_y = fp_link ? (fp_link->y + chest_back_y) : (base_follow.y + rig_back * std::cos(rig_turn));
+            // Smoothly center first-person VR along the doorway centerline when approaching or walking through a doorway.
+            double door_center_w = 0.0;
+            bool door_is_across = false;
+            if (fp_link && !chest_scene) {
+                for (const Door& door : rooms_.doors()) {
+                    if (door.status != Door::kOpen && door.status != Door::kEntrance && door.status != Door::kExit &&
+                        door.status != Door::kMainEntrance && door.status != Door::kFound) continue;
+                    const double aside = door.aside_of(target_rig_x, target_rig_y);
+                    if (aside < 2.0 || aside > static_cast<double>(Door::kWide) - 2.0) continue;
+                    const double deep = door.deep_of(target_rig_x, target_rig_y);
+                    const double len = door.length();
+                    constexpr double kLead = 16.0;
+                    if (deep <= -kLead || deep >= len + kLead) continue;
+                    const double t_in = std::clamp((deep + kLead) / kLead, 0.0, 1.0);
+                    const double t_out = std::clamp((len + kLead - deep) / kLead, 0.0, 1.0);
+                    const double t = std::min(t_in, t_out);
+                    const double w = t * t * (3.0 - 2.0 * t);
+                    if (w > door_center_w) {
+                        door_center_w = w;
+                        door_is_across = (door.across != 0);
+                        const Door::Middle mid = door.middle();
+                        if (door_is_across) target_rig_y += (mid.y - target_rig_y) * w;
+                        else target_rig_x += (mid.x - target_rig_x) * w;
+                    }
+                }
+            }
             const double target_rig_z = fp_link ? (scene_.around_z + 18.0 + chest_up_z) : std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
             // Tight, wall-safe camera tracking (instant lock in normal FP, smooth glide for chest scenes, 3P, and doorways).
             Instance* const cam_inst = world_.first(things_.camera());
@@ -1460,6 +1486,16 @@ void HdView::draw_rooms(float early) {
                 vr_stands_.push_back(s);
             }
             stands_.swap(vr_stands_);
+            const double head_off_x = 0.5 * (static_cast<double>(vr.eyes[0].world_offset_x) + static_cast<double>(vr.eyes[1].world_offset_x)) * world_scale;
+            const double head_off_y = 0.5 * (static_cast<double>(vr.eyes[0].world_offset_y) + static_cast<double>(vr.eyes[1].world_offset_y)) * world_scale;
+            double adj_head_x = head_off_x;
+            double adj_head_y = head_off_y;
+            if (door_center_w > 0.0) {
+                // Keep full stereo IPD intact while damping lateral 6DoF drift inside narrow stone doorways.
+                const double keep = 1.0 - 0.85 * door_center_w;
+                if (door_is_across) adj_head_y = std::clamp(head_off_y * keep, -2.5, 2.5);
+                else adj_head_x = std::clamp(head_off_x * keep, -2.5, 2.5);
+            }
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;
                 const uint32_t eye_fb = vr.callbacks.begin_eye(vr.callbacks.user, eye, &ew, &eh);
@@ -1474,8 +1510,10 @@ void HdView::draw_rooms(float early) {
                 const double vfov = static_cast<double>(ep.fov.angle_up - ep.fov.angle_down) * rad_to_deg;
                 if (vfov > 40.0 && vfov < 130.0) ef.view = vfov;
                 // Full 6DoF physical head translation (leaning, peeking, crouching, stepping) + exact 3D stereo IPD.
-                ef.x = rig_x + static_cast<double>(ep.world_offset_x) * world_scale;
-                ef.y = rig_y + static_cast<double>(ep.world_offset_y) * world_scale;
+                const double eye_ipd_x = static_cast<double>(ep.world_offset_x) * world_scale - head_off_x;
+                const double eye_ipd_y = static_cast<double>(ep.world_offset_y) * world_scale - head_off_y;
+                ef.x = rig_x + adj_head_x + eye_ipd_x;
+                ef.y = rig_y + adj_head_y + eye_ipd_y;
                 ef.z = std::max(rig_z + static_cast<double>(ep.world_offset_z) * world_scale, scene_.around_z + 6.0);
                 TiltedCamera eye_cam = game;
                 eye_cam.take(ef);
