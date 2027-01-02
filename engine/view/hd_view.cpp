@@ -1511,6 +1511,7 @@ void HdView::draw_rooms(float early) {
                 finish(rendered_scene, scene_.camera, lighting_, stage, eye_rect, early, static_cast<float>(1 - dark));
                 graphics_.pop_external_target(prev_fb, prev_w, prev_h);
                 vr.callbacks.end_eye(vr.callbacks.user, eye);
+                graphics_.resume();  // Re-sync cached GL state after QuestXR's raw GL overlay pass
             }
             contents.reuse_world_passes = false;
             vr.rendered_world = true;

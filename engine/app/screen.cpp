@@ -229,12 +229,12 @@ void Screen::show() {
 
 bool Screen::show_again() {
     if (hdr_.is_on()) return hdr_.show_again();
-    if (!kept_ || width_ != window_->whole_width() || height_ != window_->whole_height()) return false;
     if (VrState::get().active) {
         QuestXR::instance().begin_frame();
         QuestXR::instance().end_frame(0, 0, 0);
         return true;
     }
+    if (!kept_ || width_ != window_->whole_width() || height_ != window_->whole_height()) return false;
     paint(texture_);
     window_->swap();
     return true;

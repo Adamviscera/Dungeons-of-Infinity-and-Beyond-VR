@@ -6,6 +6,7 @@
 
 #include "app/app.h"
 #include "core/log.h"
+#include "core/vr_state.h"
 #include "system/platform.h"
 #include "system/power.h"
 
@@ -13,6 +14,7 @@ namespace beyond {
 
 // More pictures need more power. So as long as the player has not chosen they are only there while the device has a cable.
 bool App::wants_between() {
+    if (VrState::get().active) return false;  // Quest ATW handles 60->72/90 Hz reprojection; never double-render stereo eyes
     const SmoothChoice::Wish wish = window_.smooth.wish;
     if (wish != SmoothChoice::kAutomatic || options_.counted()) return wish != SmoothChoice::kOff;
     constexpr double kEvery = 10;  // seconds

@@ -11,6 +11,7 @@
 #include "app/version.h"
 #include "core/log.h"
 #include "core/png.h"
+#include "core/vr_state.h"
 #include "language/keys.h"
 #include "net/epic.h"
 #include "system/app_folder.h"
@@ -463,9 +464,19 @@ int App::steps_due() {
         return 1;
     }
     next_hidden_step_ = 0;
+    const bool vr_active = VrState::get().active;
+    if (vr_active) {
+        const double xr_hz = static_cast<double>(VrState::get().comfort.refresh_rate_hz);
+        if (xr_hz > 0 && std::fabs(clock_.refresh_rate() - xr_hz) > 0.5) {
+            clock_.set_display(xr_hz);
+            extra_ = {};
+        }
+    }
     if (window_.take_change()) {
         const double before = clock_.refresh_rate();
-        clock_.set_display(options_.display > 0 ? options_.display : window_.refresh_rate());
+        const double hz = vr_active ? static_cast<double>(VrState::get().comfort.refresh_rate_hz)
+                                    : (options_.display > 0 ? options_.display : window_.refresh_rate());
+        clock_.set_display(hz);
         if (clock_.refresh_rate() != before) extra_ = {};
         files_.try_again();  // whoever comes back to the game may have made room for it
     }
@@ -478,6 +489,11 @@ int App::steps_due() {
     if (steps == 0) {
         const bool pump = begun_ && play_.meeting() && !options_.together_test;
         if (pump) play_.keep_line();
+        if (vr_active) {
+            // OpenXR paces the display via xrWaitFrame: never sleep past a VSync, submit an ATW repeat frame instead.
+            if (!show_again()) Clock::sleep(0.002);
+            return 0;
+        }
         // The last picture was not kept if the window or its display just changed. Then it stays a little longer by itself.
         if (clock_.rest() > 0) Clock::sleep(pump ? std::min(clock_.rest(), 0.002) : clock_.rest());
         else if (!show_between() && !show_again()) Clock::sleep(pump ? 0.002 : 0.005);

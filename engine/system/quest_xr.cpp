@@ -193,8 +193,11 @@ struct QuestXR::Impl {
     uint32_t frame_counter = 0;
 
     bool has_world_frame = false;
+    bool has_backdrop_frame = false;
     bool has_hud_frame = false;
     bool has_game_frame = false;
+    std::chrono::steady_clock::time_point last_end_time{};
+    std::chrono::steady_clock::time_point last_slow_log_time{};
     bool in_loading_pump = false;
     std::chrono::steady_clock::time_point last_pump_time{};
     XrView last_world_views[2] = {};
@@ -1383,6 +1386,7 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
             impl_->origin_z = 0.5f * (impl_->views[0].pose.position.z + impl_->views[1].pose.position.z);
         }
         impl_->has_world_frame = true;
+        impl_->has_backdrop_frame = false;
         impl_->has_game_frame = true;
         impl_->last_world_views[0] = impl_->views[0];
         impl_->last_world_views[1] = impl_->views[1];
@@ -1403,23 +1407,31 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
         }
         layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
     } else if (vr.should_render) {
+        const bool reuse_backdrop = impl_->has_backdrop_frame && !vr.comfort.quick_menu_open;
         bool sanctum_ok = true;
         for (int eye = 0; eye < 2; ++eye) {
-            int ew = 0, eh = 0;
-            if (impl_->acquire_swapchain(impl_->eye_swapchains[eye], &ew, &eh)) {
-                impl_->render_vr_overlay(eye, true);
-                impl_->release_swapchain(impl_->eye_swapchains[eye]);
+            int ew = impl_->eye_swapchains[eye].width, eh = impl_->eye_swapchains[eye].height;
+            if (!reuse_backdrop) {
+                if (impl_->acquire_swapchain(impl_->eye_swapchains[eye], &ew, &eh)) {
+                    impl_->render_vr_overlay(eye, true);
+                    impl_->release_swapchain(impl_->eye_swapchains[eye]);
+                } else {
+                    sanctum_ok = false;
+                }
+            }
+            if (sanctum_ok) {
                 proj_views[eye].type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
                 proj_views[eye].pose = impl_->views[eye].pose;
                 proj_views[eye].fov = impl_->views[eye].fov;
                 proj_views[eye].subImage.swapchain = impl_->eye_swapchains[eye].handle;
                 proj_views[eye].subImage.imageRect = {{0, 0}, {ew, eh}};
                 proj_views[eye].subImage.imageArrayIndex = 0;
-            } else {
-                sanctum_ok = false;
             }
         }
-        if (sanctum_ok) layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
+        if (sanctum_ok) {
+            impl_->has_backdrop_frame = !vr.comfort.quick_menu_open;
+            layers[layer_count++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&proj_layer);
+        }
     }
 
     if (vr.rendered_hud) {
@@ -1587,7 +1599,20 @@ void QuestXR::end_frame(uint32_t fallback_texture, int fallback_width, int fallb
                        layer_count ? layers : nullptr};
     xrEndFrame(impl_->session, &fei);
     vr.frame_open = false;
-    impl_->last_pump_time = std::chrono::steady_clock::now();
+    const auto now_end = std::chrono::steady_clock::now();
+    impl_->last_pump_time = now_end;
+    if (impl_->last_end_time.time_since_epoch().count() != 0) {
+        const auto dt_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now_end - impl_->last_end_time).count();
+        if (dt_ms > 100 &&
+            (impl_->last_slow_log_time.time_since_epoch().count() == 0 ||
+             std::chrono::duration_cast<std::chrono::milliseconds>(now_end - impl_->last_slow_log_time).count() >= 1000)) {
+            VR_LOGI("Slow VR frame: %lld ms (world=%d title=%d focused=%d layers=%u)",
+                    static_cast<long long>(dt_ms), submit_world ? 1 : 0, vr.in_title_menu ? 1 : 0,
+                    impl_->focused ? 1 : 0, layer_count);
+            impl_->last_slow_log_time = now_end;
+        }
+    }
+    impl_->last_end_time = now_end;
 }
 
 void QuestXR::pump_loading_frame() {

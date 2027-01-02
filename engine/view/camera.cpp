@@ -146,8 +146,8 @@ TiltedCamera::Places TiltedCamera::places(double wide, double high) const {
         //   ex = cr * rx - sr * ry
         //   ey = sr * rx + cr * ry
         // World ray for (ex, ey, far=1):
-        //   wx = turned_cosine_ * ex - turned_sine_ * (ey * cosine_ + sine_)
-        //   wy = turned_sine_   * ex + turned_cosine_ * (ey * cosine_ + sine_)
+        //   wx = turned_cosine_ * ex - turned_sine_ * (ey * cosine_ - sine_)
+        //   wy = turned_sine_   * ex + turned_cosine_ * (ey * cosine_ - sine_)
         //   wz = -ey * sine_ - cosine_
         const double ex0 = cr * xr_eye_.tan_left - sr * (-xr_eye_.tan_up);
         const double ey0 = sr * xr_eye_.tan_left + cr * (-xr_eye_.tan_up);
