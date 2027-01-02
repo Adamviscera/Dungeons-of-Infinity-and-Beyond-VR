@@ -180,7 +180,8 @@ std::vector<Run> find_upper_runs(const Walls& walls) {
             const double from = y_of(row) - back;
             if (now != kNone) runs.back().to = from, runs.back().ends = -1;
             now = edge;
-            runs.push_back({east ? WallFrame::kEast : WallFrame::kWest, east ? x_of(width - edge) + aside : x_of(edge) - aside, from, y_of(last + 1) + UpperStorey::kFades, 1, 0});
+            const double south_ext = VrState::get().active ? walls.lean() * kTile : UpperStorey::kFades;
+            runs.push_back({east ? WallFrame::kEast : WallFrame::kWest, east ? x_of(width - edge) + aside : x_of(edge) - aside, from, y_of(last + 1) + south_ext, 1, 0});
         }
     }
     return in_order(std::move(runs));
@@ -583,6 +584,7 @@ void add_vr_ceiling(const StoreySite& site, UpperStorey& storey) {
 
 // The walls at the sides go on a little behind the low one in the south. But where they end in a corner with another one there is no dark.
 void StoreyBuilder::lose_in_the_dark(size_t from) {
+    if (VrState::get().active) return;
     if (std::any_of(storey_.runs.begin(), storey_.runs.end(), [](const Run& run) { return run.side == WallFrame::kSouth; })) return;
     const double south = WallMass(site_.walls).south();
     darken(storey_.corners, from, [&](const Corner& corner) { return 1 - eased((corner.y - south) / UpperStorey::kFades); });

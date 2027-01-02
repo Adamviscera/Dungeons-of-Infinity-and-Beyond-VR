@@ -1415,6 +1415,7 @@ void HdView::draw_rooms(float early) {
             // Smoothly center first-person VR along the doorway centerline when approaching or walking through a doorway.
             double door_center_w = 0.0;
             bool door_is_across = false;
+            bool door_is_lower = false;
             if (fp_link && !chest_scene) {
                 for (const Door& door : rooms_.doors()) {
                     if (door.status != Door::kOpen && door.status != Door::kEntrance && door.status != Door::kExit &&
@@ -1432,6 +1433,7 @@ void HdView::draw_rooms(float early) {
                     if (w > door_center_w) {
                         door_center_w = w;
                         door_is_across = (door.across != 0);
+                        door_is_lower = door.lower;
                         const Door::Middle mid = door.middle();
                         if (door_is_across) target_rig_y += (mid.y - target_rig_y) * w;
                         else target_rig_x += (mid.x - target_rig_x) * w;
@@ -1441,7 +1443,17 @@ void HdView::draw_rooms(float early) {
             double fp_floor_z = scene_.around_z;
             if (fp_link) {
                 const bool on_lower = things_.is_on_lower(*fp_link);
-                fp_floor_z = on_lower ? rooms_.height_at(fp_link->x, fp_link->y, true) : rooms_.floor_at(fp_link->x, fp_link->y);
+                double way_deep = 0.0;
+                const Door* const in_way = rooms_.find_way(fp_link->x, fp_link->y, way_deep);
+                if (in_way) {
+                    fp_floor_z = in_way->lower ? kLowerFloor : 0.0;
+                } else if (door_center_w > 0.05) {
+                    fp_floor_z = door_is_lower ? kLowerFloor : 0.0;
+                } else if (on_lower) {
+                    fp_floor_z = rooms_.is_wall(fp_link->x, fp_link->y) ? kLowerFloor : rooms_.height_at(fp_link->x, fp_link->y, true);
+                } else {
+                    fp_floor_z = rooms_.is_wall(fp_link->x, fp_link->y) ? 0.0 : rooms_.floor_at(fp_link->x, fp_link->y);
+                }
             }
             const double target_rig_z = fp_link ? (fp_floor_z + 18.0 + chest_up_z) : std::max(base_follow.z + base_follow.away * std::sin(rig_down), scene_.around_z + 10.0);
             // Tight, wall-safe camera tracking (instant lock in normal FP, smooth glide for chest scenes, 3P, and doorways).
@@ -1500,6 +1512,35 @@ void HdView::draw_rooms(float early) {
                 const double keep = 1.0 - 0.85 * door_center_w;
                 if (door_is_across) adj_head_y = std::clamp(head_off_y * keep, -2.5, 2.5);
                 else adj_head_x = std::clamp(head_off_x * keep, -2.5, 2.5);
+            }
+            if (fp_link && !is_outdoors && !chest_scene) {
+                // Keep 6DoF head translation from poking through indoor walls while preserving stereo IPD and wall sliding.
+                const auto hits_wall = [&](double px, double py) -> bool {
+                    double wd = 0.0;
+                    if (rooms_.find_way(px, py, wd)) return false;
+                    constexpr double kPad = 4.5;
+                    return rooms_.is_wall(px, py) ||
+                           rooms_.is_wall(px + kPad, py) || rooms_.is_wall(px - kPad, py) ||
+                           rooms_.is_wall(px, py + kPad) || rooms_.is_wall(px, py - kPad);
+                };
+                if (hits_wall(rig_x + adj_head_x, rig_y + adj_head_y)) {
+                    double lo = 0.0, hi = 1.0;
+                    for (int it = 0; it < 6; ++it) {
+                        const double mid = 0.5 * (lo + hi);
+                        if (hits_wall(rig_x + adj_head_x * mid, rig_y + adj_head_y * mid)) hi = mid;
+                        else lo = mid;
+                    }
+                    const double safe_x = adj_head_x * lo;
+                    const double safe_y = adj_head_y * lo;
+                    if (!hits_wall(rig_x + adj_head_x, rig_y + safe_y)) {
+                        adj_head_y = safe_y;
+                    } else if (!hits_wall(rig_x + safe_x, rig_y + adj_head_y)) {
+                        adj_head_x = safe_x;
+                    } else {
+                        adj_head_x = safe_x;
+                        adj_head_y = safe_y;
+                    }
+                }
             }
             for (int eye = 0; eye < 2; ++eye) {
                 int ew = 0, eh = 0;

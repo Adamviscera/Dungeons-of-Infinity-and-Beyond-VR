@@ -45,7 +45,7 @@ std::vector<ClosedWalls::Opening> ClosedWalls::openings_of(const Walls& walls, c
         // Those below an upper floor are not as high as he is tall. There the wall is open up to that floor, behind the lintel, or he would go into the stones.
         const double high = walls.is_storey() ? walls.high() : kWallHeight * (1 - kRow / Door::kDeep);
         if (door.gate) {
-            const double half = gate_cut(door.scale());
+            const double half = VrState::get().active ? (gate_mouth(door.scale()) + 0.5) : gate_cut(door.scale());
             openings.push_back({way, line, start + 16 - half, start + 16 + half, walls.base() + gate_high(door.scale()) + 2, door.lower});
         } else openings.push_back({way, line, start + kLeft, start + kRight, walls.base() + high, door.lower});
     }
@@ -60,7 +60,7 @@ void ClosedWalls::open_gates(const StoreySite& site, const UpperStorey::Run& run
         if (!mark.gate || mark.side != run.side || std::fabs(mark.across - run.at) > kTile) continue;
         const double scale = mark.gate / Door::kWide;
         const bool vr_on = VrState::get().active;
-        const double half_w = vr_on ? (gate_cut(scale) - 0.5) : (mark.gate / 2.0);
+        const double half_w = vr_on ? (gate_mouth(scale) + 0.5) : (mark.gate / 2.0);
         const double left = mark.at - half_w, right = mark.at + half_w;
         const double high = vr_on ? (site.walls.base() + gate_high(scale) - 0.5) : (kGateCornice * scale - 0.8);
         std::vector<Corner> cut;
@@ -222,7 +222,7 @@ void ClosedWalls::add(CellGrid::Storey storey, std::vector<Corner>& to, std::vec
                 turn(run, top, to);
             }
         }
-        if (!(VrState::get().active && over_ != CellGrid::kStorey)) add_wall_caps(storey, inner_runs, to);
+        if (!VrState::get().active) add_wall_caps(storey, inner_runs, to);
         if (VrState::get().active && over_ != CellGrid::kStorey) {
             // Close non-hall indoor rooms (corridors/caves without UpperStorey) with a tiled stone ceiling using the wall stone palette.
             const bool has_courses = courses_ && courses_->has(storey);

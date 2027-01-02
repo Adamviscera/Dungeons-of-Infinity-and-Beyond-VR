@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/vr_state.h"
 #include "draw/graphics.h"
 #include "view/lamps.h"
 #include "view/leaning.h"
@@ -165,7 +166,7 @@ struct UpperStorey {
     };
     static bool is_seen(const Run& run, const Eye& eye, bool passes) {
         if (eye.among(run) >= 1) return false;
-        if (run.side == WallFrame::kNorth && eye.leaning.cut_much > 0.001 && eye.row < run.at) return false;
+        if (run.side == WallFrame::kNorth && (VrState::get().active || eye.leaning.cut_much > 0.001) && eye.row < run.at - (VrState::get().active ? 1.0 : 0.0)) return false;
         return run.side == WallFrame::kSouth || (run.is_across() && run.between) ? eye.is_before(run) : is_seen(run.side, run.at, eye.column, passes);
     }
     // Calls `draw(first, last)` for all quads from one to another that such an eye sees.
